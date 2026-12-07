@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Server-authoritative health for a networked player.
-/// Add this component to the root Player prefab.
+/// Other players see this player's health above their head.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
 public sealed class NetworkPlayerHealth : NetworkBehaviour
@@ -32,7 +32,6 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         currentHealth.OnValueChanged -= OnHealthChanged;
     }
 
-    /// <summary>Call this only on the server when a valid hit is confirmed.</summary>
     public void ApplyDamage(int amount)
     {
         if (!IsServer || amount <= 0 || currentHealth.Value <= 0)
@@ -43,29 +42,41 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void OnHealthChanged(int previousValue, int newValue)
     {
-        // Reserved for hit reactions, sound and death handling.
     }
 
     private void OnGUI()
     {
-        if (!IsOwner || !IsSpawned)
+        if (!IsSpawned || IsOwner || currentHealth.Value <= 0)
             return;
 
-        const float barWidth = 240f;
-        const float barHeight = 22f;
-        const float left = 20f;
-        const float top = 20f;
+        Camera viewCamera = Camera.main;
+        if (viewCamera == null)
+            return;
 
-        GUI.Box(new Rect(left, top, barWidth, barHeight), GUIContent.none);
+        Vector3 screenPosition = viewCamera.WorldToScreenPoint(
+            transform.position + Vector3.up * 1.35f);
+
+        if (screenPosition.z <= 0f)
+            return;
+
+        const float width = 110f;
+        const float height = 28f;
+        float x = screenPosition.x - width * 0.5f;
+        float y = Screen.height - screenPosition.y - height * 0.5f;
+
+        GUI.Box(new Rect(x, y, width, height), GUIContent.none);
 
         float fill = maximumHealth > 0
             ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
             : 0f;
 
-        GUI.Box(new Rect(left + 2f, top + 2f, (barWidth - 4f) * fill, barHeight - 4f), GUIContent.none);
+        Color previousColor = GUI.color;
+        GUI.color = Color.green;
+        GUI.Box(new Rect(x + 3f, y + 3f, (width - 6f) * fill, 8f), GUIContent.none);
+        GUI.color = previousColor;
 
         GUI.Label(
-            new Rect(left, top + barHeight + 4f, barWidth, 24f),
-            $"HP: {currentHealth.Value} / {maximumHealth}");
+            new Rect(x, y + 11f, width, 16f),
+            $"{currentHealth.Value} / {maximumHealth}");
     }
 }
