@@ -4,12 +4,17 @@ using UnityEngine;
 /// <summary>
 /// Server-authoritative health for a networked player.
 /// Add this component to the root Player prefab.
+/// Other clients see this player's health above their head.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
 public sealed class NetworkPlayerHealth : NetworkBehaviour
 {
     [Header("Health")]
     [SerializeField, Min(1)] private int maximumHealth = 100;
+
+    [Header("World Health Bar")]
+    [SerializeField, Min(0.1f)] private float barHeight = 2.2f;
+    [SerializeField, Min(0.1f)] private float barWidth = 1.2f;
 
     private readonly NetworkVariable<int> currentHealth = new NetworkVariable<int>(
         100,
@@ -48,24 +53,46 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!IsOwner || !IsSpawned)
+        // Only show other players: your own health bar would sit behind your first-person camera.
+        if (!IsSpawned || IsOwner)
             return;
 
-        const float barWidth = 240f;
-        const float barHeight = 22f;
-        const float left = 20f;
-        const float top = 20f;
+        Camera viewCamera = Camera.main;
+        if (viewCamera == null)
+            return;
 
-        GUI.Box(new Rect(left, top, barWidth, barHeight), GUIContent.none);
+        Vector3 worldPosition = transform.position + Vector3.up * barHeight;
+        Vector3 screenPosition = viewCamera.WorldToScreenPoint(worldPosition);
 
-        float fill = maximumHealth > 0
+        if (screenPosition.z <= 0f)
+            return;
+
+        float width = barWidth * 100f;
+        const float height = 12f;
+        float x = screenPosition.x - width * 0.5f;
+        float y = Screen.height - screenPosition.y;
+
+        float healthPercent = maximumHealth > 0
             ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
             : 0f;
 
-        GUI.Box(new Rect(left + 2f, top + 2f, (barWidth - 4f) * fill, barHeight - 4f), GUIContent.none);
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.8f);
+        GUI.DrawTexture(new Rect(x - 1f, y - 1f, width + 2f, height + 2f), Texture2D.whiteTexture);
 
-        GUI.Label(
-            new Rect(left, top + barHeight + 4f, barWidth, 24f),
-            $"HP: {currentHealth.Value} / {maximumHealth}");
+        GUI.color = Color.red;
+        GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
+
+        GUI.color = Color.Lerp(Color.red, Color.green, healthPercent);
+        GUI.DrawTexture(new Rect(x, y, width * healthPercent, height), Texture2D.whiteTexture);
+
+        GUI.color = Color.white;
+        GUIStyle labelStyle = GUI.skin.label;
+        labelStyle.alignment = TextAnchor.MiddleCenter;
+        labelStyle.fontSize = 12;
+        GUI.Label(new Rect(x - 10f, y - 20f, width + 20f, 18f),
+            $"{currentHealth.Value} / {maximumHealth}", labelStyle);
+
+        GUI.color = previousColor;
     }
 }
