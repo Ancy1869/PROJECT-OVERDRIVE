@@ -32,22 +32,45 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             currentHealth.Value = maximumHealth;
 
         currentHealth.OnValueChanged += OnHealthChanged;
+
+        if (IsOwner)
+            CombatFeedback.SetLocalHealth(currentHealth.Value, maximumHealth);
     }
 
     public override void OnNetworkDespawn()
     {
         currentHealth.OnValueChanged -= OnHealthChanged;
+
+        if (IsOwner)
+            CombatFeedback.ClearLocalHealth();
     }
 
     public void ApplyDamage(int amount)
     {
+        TryApplyDamage(amount, out _);
+    }
+
+    /// <summary>
+    /// Server only. Returns true if damage was actually applied;
+    /// <paramref name="killed"/> tells whether this hit eliminated the player.
+    /// The player object is despawned on death, so do not use this component afterwards.
+    /// </summary>
+    public bool TryApplyDamage(int amount, out bool killed)
+    {
+        killed = false;
+
         if (!IsServer || amount <= 0 || currentHealth.Value <= 0 || deathSequenceStarted)
-            return;
+            return false;
 
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
 
         if (currentHealth.Value <= 0)
+        {
+            killed = true;
             BeginDeathSequence();
+        }
+
+        return true;
     }
 
     private void BeginDeathSequence()
@@ -121,6 +144,15 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void OnHealthChanged(int previousValue, int newValue)
     {
+        // Feedback is local to the owning player; the value itself is server-confirmed.
+        if (!IsOwner)
+            return;
+
+        CombatFeedback.SetLocalHealth(newValue, maximumHealth);
+
+        // The lethal hit is covered by the death/despawn flow, not the damage cue.
+        if (newValue < previousValue && newValue > 0)
+            CombatFeedback.PlayDamageTaken(previousValue - newValue, newValue, maximumHealth);
     }
 
     private void OnGUI()

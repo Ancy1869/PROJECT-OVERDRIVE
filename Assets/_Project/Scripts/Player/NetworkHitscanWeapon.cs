@@ -89,8 +89,24 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         NetworkPlayerHealth targetHealth =
             nearestHit.collider.GetComponentInParent<NetworkPlayerHealth>();
 
-        if (targetHealth != null && targetHealth != GetComponent<NetworkPlayerHealth>())
-            targetHealth.ApplyDamage(damage);
+        if (targetHealth == null || targetHealth == GetComponent<NetworkPlayerHealth>())
+            return;
+
+        // After a lethal hit the target object is despawned, so only the result is used.
+        if (targetHealth.TryApplyDamage(damage, out bool targetEliminated))
+            ConfirmHitRpc(targetEliminated);
+    }
+
+    /// <summary>
+    /// Sent by the server to the shooter only, after the server confirmed the hit.
+    /// </summary>
+    [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
+    private void ConfirmHitRpc(bool targetEliminated)
+    {
+        if (targetEliminated)
+            CombatFeedback.PlayKillConfirm();
+        else
+            CombatFeedback.PlayHitConfirm();
     }
 
     private static bool IsFinite(Vector3 value)
