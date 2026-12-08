@@ -7,10 +7,10 @@ using UnityEngine.SceneManagement;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 
-/// <summary>
+///
 /// Recreates the missing PROJECT OVERDRIVE test player prefab and scene setup.
 /// Run via Tools > PROJECT OVERDRIVE > Rebuild Test Setup.
-/// </summary>
+///
 public static class ProjectOverdriveRecoverySetup
 {
     private const string PlayerPrefabPath = "Assets/_Project/Prefabs/Players/Player.prefab";
@@ -52,7 +52,7 @@ public static class ProjectOverdriveRecoverySetup
         AssetDatabase.Refresh();
         EditorUtility.DisplayDialog(
             "PROJECT OVERDRIVE",
-            "Test setup rebuilt. Player.prefab was created, the ground was added, and the scene NetworkManager was configured.",
+            "Test setup rebuilt. Player.prefab was created with movement, health and hitscan weapon components.",
             "OK");
     }
 
@@ -75,6 +75,7 @@ public static class ProjectOverdriveRecoverySetup
         player.AddComponent<NetworkTransform>();
         player.AddComponent<NetworkFirstPersonController>();
         player.AddComponent<NetworkPlayerHealth>();
+        player.AddComponent<NetworkHitscanWeapon>();
 
         PrefabUtility.SaveAsPrefabAsset(player, PlayerPrefabPath);
         Object.DestroyImmediate(player);

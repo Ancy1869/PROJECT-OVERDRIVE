@@ -1,26 +1,33 @@
+using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>
-/// Server-authoritative health for a networked player.
-/// Other players see this player's health above their head.
+/// Server-authoritative health, death/despawn and respawn for a networked player.
+/// The local player sees their own health at the bottom-left; other players see
+/// this player's health above their head.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
 public sealed class NetworkPlayerHealth : NetworkBehaviour
 {
     [Header("Health")]
     [SerializeField, Min(1)] private int maximumHealth = 100;
+    [SerializeField, Min(0.5f)] private float respawnDelay = 3.5f;
 
     private readonly NetworkVariable<int> currentHealth = new NetworkVariable<int>(
         100,
         NetworkVariableReadPermission.Everyone,
         NetworkVariableWritePermission.Server);
 
+    private bool deathSequenceStarted;
+
     public int CurrentHealth => currentHealth.Value;
     public int MaximumHealth => maximumHealth;
 
     public override void OnNetworkSpawn()
     {
+        deathSequenceStarted = false;
+
         if (IsServer)
             currentHealth.Value = maximumHealth;
 
@@ -34,10 +41,82 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     public void ApplyDamage(int amount)
     {
-        if (!IsServer || amount <= 0 || currentHealth.Value <= 0)
+        if (!IsServer || amount <= 0 || currentHealth.Value <= 0 || deathSequenceStarted)
             return;
 
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
+
+        if (currentHealth.Value <= 0)
+            BeginDeathSequence();
+    }
+
+    private void BeginDeathSequence()
+    {
+        if (deathSequenceStarted || !IsServer)
+            return;
+
+        deathSequenceStarted = true;
+
+        ulong clientId = OwnerClientId;
+        Vector3 fallbackPosition = transform.position;
+        Quaternion fallbackRotation = transform.rotation;
+
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null)
+        {
+            NetworkObject.Despawn(true);
+            return;
+        }
+
+        // Run the coroutine on NetworkManager because this player object is
+        // destroyed by Despawn(true).
+        manager.StartCoroutine(DespawnAndRespawn(
+            manager, clientId, fallbackPosition, fallbackRotation, respawnDelay));
+        NetworkObject.Despawn(true);
+    }
+
+    private static IEnumerator DespawnAndRespawn(
+        NetworkManager manager,
+        ulong clientId,
+        Vector3 fallbackPosition,
+        Quaternion fallbackRotation,
+        float delay)
+    {
+        yield return new WaitForSeconds(delay);
+
+        if (manager == null || !manager.IsListening ||
+            !manager.ConnectedClients.ContainsKey(clientId))
+            yield break;
+
+        GameObject playerPrefab = manager.NetworkConfig.PlayerPrefab;
+        if (playerPrefab == null)
+        {
+            Debug.LogError("PROJECT OVERDRIVE: Player Prefab is not assigned in NetworkManager.");
+            yield break;
+        }
+
+        Vector3 spawnPosition = fallbackPosition;
+        Quaternion spawnRotation = fallbackRotation;
+
+        GameObject[] spawnPoints = GameObject.FindGameObjectsWithTag("Respawn");
+        if (spawnPoints.Length > 0)
+        {
+            Transform point = spawnPoints[Random.Range(0, spawnPoints.Length)].transform;
+            spawnPosition = point.position;
+            spawnRotation = point.rotation;
+        }
+
+        GameObject newPlayer = Instantiate(playerPrefab, spawnPosition, spawnRotation);
+        NetworkObject networkObject = newPlayer.GetComponent<NetworkObject>();
+
+        if (networkObject == null)
+        {
+            Debug.LogError("PROJECT OVERDRIVE: Player Prefab has no NetworkObject component.");
+            Destroy(newPlayer);
+            yield break;
+        }
+
+        networkObject.SpawnAsPlayerObject(clientId, true);
     }
 
     private void OnHealthChanged(int previousValue, int newValue)
@@ -46,7 +125,42 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!IsSpawned || IsOwner || currentHealth.Value <= 0)
+        if (!IsSpawned || currentHealth.Value < 0)
+            return;
+
+        if (IsOwner)
+            DrawOwnHealthBar();
+        else
+            DrawOverheadHealthBar();
+    }
+
+    private void DrawOwnHealthBar()
+    {
+        const float width = 250f;
+        const float height = 24f;
+        const float x = 28f;
+        float y = Screen.height - 58f;
+
+        float fill = maximumHealth > 0
+            ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
+            : 0f;
+
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0.16f, 0.025f, 0.025f, 0.95f);
+        GUI.Box(new Rect(x, y, width, height), GUIContent.none);
+
+        GUI.color = new Color(0.9f, 0.08f, 0.08f, 1f);
+        GUI.Box(new Rect(x + 3f, y + 3f, (width - 6f) * fill, height - 6f), GUIContent.none);
+
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x, y - 22f, width, 20f),
+            $"HEALTH  {currentHealth.Value} / {maximumHealth}");
+        GUI.color = previousColor;
+    }
+
+    private void DrawOverheadHealthBar()
+    {
+        if (currentHealth.Value <= 0)
             return;
 
         Camera viewCamera = Camera.main;
@@ -63,20 +177,20 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         const float height = 28f;
         float x = screenPosition.x - width * 0.5f;
         float y = Screen.height - screenPosition.y - height * 0.5f;
-
-        GUI.Box(new Rect(x, y, width, height), GUIContent.none);
-
         float fill = maximumHealth > 0
             ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
             : 0f;
 
         Color previousColor = GUI.color;
-        GUI.color = Color.green;
-        GUI.Box(new Rect(x + 3f, y + 3f, (width - 6f) * fill, 8f), GUIContent.none);
-        GUI.color = previousColor;
+        GUI.color = new Color(0.16f, 0.025f, 0.025f, 0.95f);
+        GUI.Box(new Rect(x, y, width, 11f), GUIContent.none);
 
-        GUI.Label(
-            new Rect(x, y + 11f, width, 16f),
+        GUI.color = new Color(0.9f, 0.08f, 0.08f, 1f);
+        GUI.Box(new Rect(x + 2f, y + 2f, (width - 4f) * fill, 7f), GUIContent.none);
+
+        GUI.color = Color.white;
+        GUI.Label(new Rect(x, y + 11f, width, 16f),
             $"{currentHealth.Value} / {maximumHealth}");
+        GUI.color = previousColor;
     }
 }
