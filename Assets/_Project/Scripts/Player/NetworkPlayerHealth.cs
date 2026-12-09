@@ -19,10 +19,24 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         NetworkVariableReadPermission.Everyone,
         NetworkVariableWritePermission.Server);
 
+    // -1 = no team (legacy free-for-all test without a MatchManager).
+    private readonly NetworkVariable<int> team = new NetworkVariable<int>(
+        -1,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server);
+
     private bool deathSequenceStarted;
 
     public int CurrentHealth => currentHealth.Value;
     public int MaximumHealth => maximumHealth;
+    public int Team => team.Value;
+
+    /// <summary>Server only. Called by the MatchManager right after spawning the player.</summary>
+    public void ServerSetTeam(int teamIndex)
+    {
+        if (IsServer)
+            team.Value = teamIndex;
+    }
 
     public override void OnNetworkSpawn()
     {
@@ -32,17 +46,49 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             currentHealth.Value = maximumHealth;
 
         currentHealth.OnValueChanged += OnHealthChanged;
+        team.OnValueChanged += OnTeamChanged;
+
+        ApplyTeamColor(team.Value);
 
         if (IsOwner)
+        {
             CombatFeedback.SetLocalHealth(currentHealth.Value, maximumHealth);
+            MatchManager.SetLocalPlayerAlive(true);
+            MatchManager.SetLocalTeam(team.Value);
+        }
     }
 
     public override void OnNetworkDespawn()
     {
         currentHealth.OnValueChanged -= OnHealthChanged;
+        team.OnValueChanged -= OnTeamChanged;
 
         if (IsOwner)
+        {
             CombatFeedback.ClearLocalHealth();
+            MatchManager.SetLocalPlayerAlive(false);
+        }
+    }
+
+    private void OnTeamChanged(int previousValue, int newValue)
+    {
+        ApplyTeamColor(newValue);
+
+        if (IsOwner)
+            MatchManager.SetLocalTeam(newValue);
+    }
+
+    private void ApplyTeamColor(int teamIndex)
+    {
+        if (teamIndex < 0)
+            return;
+
+        Color color = MatchManager.GetTeamColor(teamIndex);
+        foreach (Renderer rendererComponent in GetComponentsInChildren<Renderer>(true))
+        {
+            if (rendererComponent != null)
+                rendererComponent.material.color = color;
+        }
     }
 
     public void ApplyDamage(int amount)
@@ -60,6 +106,10 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         killed = false;
 
         if (!IsServer || amount <= 0 || currentHealth.Value <= 0 || deathSequenceStarted)
+            return false;
+
+        // No damage during countdown / round end (only while waiting or live).
+        if (!MatchManager.CombatAllowed)
             return false;
 
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
@@ -81,6 +131,18 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         deathSequenceStarted = true;
 
         ulong clientId = OwnerClientId;
+
+        // Match mode: the MatchManager decides if and when this player respawns
+        // (growing respawn time, round win check).
+        MatchManager match = MatchManager.Instance;
+        if (match != null)
+        {
+            match.ServerHandlePlayerDeath(clientId);
+            NetworkObject.Despawn(true);
+            return;
+        }
+
+        // Legacy mode (scene without MatchManager): fixed respawn delay below.
         Vector3 fallbackPosition = transform.position;
         Quaternion fallbackRotation = transform.rotation;
 

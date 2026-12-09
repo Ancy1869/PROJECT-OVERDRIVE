@@ -157,17 +157,21 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         transform.rotation = Quaternion.Euler(0f, receivedYaw, 0f);
 
+        // Frozen during the round countdown (looking around stays possible).
+        bool movementAllowed = MatchManager.MovementAllowed;
+        Vector2 moveInput = movementAllowed ? receivedMoveInput : Vector2.zero;
+
         if (characterController.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
 
-        if (receivedJump && characterController.isGrounded)
+        if (receivedJump && movementAllowed && characterController.isGrounded)
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
 
         receivedJump = false;
         verticalVelocity += gravity * deltaTime;
 
         Vector3 horizontal = Quaternion.Euler(0f, receivedYaw, 0f)
-            * new Vector3(receivedMoveInput.x, 0f, receivedMoveInput.y);
+            * new Vector3(moveInput.x, 0f, moveInput.y);
 
         Vector3 velocity = horizontal * moveSpeed + Vector3.up * verticalVelocity;
         characterController.Move(velocity * deltaTime);

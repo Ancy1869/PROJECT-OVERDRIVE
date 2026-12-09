@@ -44,6 +44,10 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (!IsFinite(shotOrigin) || !IsFinite(shotDirection) || shotDirection.sqrMagnitude < 0.9f)
             return;
 
+        // Countdown / round end: no shooting.
+        if (!MatchManager.CombatAllowed)
+            return;
+
         // Prevent clients from firing from arbitrary positions.
         Vector3 expectedOrigin = transform.position + Vector3.up * eyeHeight;
         if (Vector3.Distance(shotOrigin, expectedOrigin) > 1.5f)
@@ -89,7 +93,12 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         NetworkPlayerHealth targetHealth =
             nearestHit.collider.GetComponentInParent<NetworkPlayerHealth>();
 
-        if (targetHealth == null || targetHealth == GetComponent<NetworkPlayerHealth>())
+        NetworkPlayerHealth shooterHealth = GetComponent<NetworkPlayerHealth>();
+        if (targetHealth == null || targetHealth == shooterHealth)
+            return;
+
+        // No friendly fire.
+        if (shooterHealth != null && shooterHealth.Team >= 0 && shooterHealth.Team == targetHealth.Team)
             return;
 
         // After a lethal hit the target object is despawned, so only the result is used.
