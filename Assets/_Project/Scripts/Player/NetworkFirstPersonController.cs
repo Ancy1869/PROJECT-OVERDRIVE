@@ -173,7 +173,11 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         Vector3 horizontal = Quaternion.Euler(0f, receivedYaw, 0f)
             * new Vector3(moveInput.x, 0f, moveInput.y);
 
-        Vector3 velocity = horizontal * moveSpeed + Vector3.up * verticalVelocity;
+        // Team speed buff from held capture zones (1 = no buff).
+        NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
+        float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
+
+        Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + Vector3.up * verticalVelocity;
         characterController.Move(velocity * deltaTime);
     }
 

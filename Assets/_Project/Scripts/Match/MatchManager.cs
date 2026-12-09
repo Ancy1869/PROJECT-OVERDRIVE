@@ -16,7 +16,8 @@ public enum MatchPhase
 /// Server-authoritative match flow for a two-team round-based mode:
 ///  - Round is won when every player of the enemy team is dead at the same time.
 ///  - Every death inside a round makes the next respawn of that player longer.
-///  - Round timer runs out: team with more living players wins, then more total HP.
+///  - No time limit: a shrinking zone (damage outside of it) forces the fight.
+///    Capture zones only give buffs, they do not decide rounds.
 ///  - First team to <see cref="roundsToWin"/> round wins takes the match.
 ///
 /// Place ONE object with NetworkObject + MatchManager in the scene (the
@@ -34,17 +35,28 @@ public sealed class MatchManager : NetworkBehaviour
     [Header("Rules")]
     [SerializeField, Min(1)] private int roundsToWin = 5;
     [SerializeField, Min(1f)] private float countdownSeconds = 5f;
-    [SerializeField, Min(10f)] private float roundTimeSeconds = 120f;
     [SerializeField, Min(1f)] private float roundEndSeconds = 5f;
     [SerializeField, Min(1f)] private float matchEndSeconds = 10f;
     [SerializeField, Min(1)] private int minPlayersPerTeam = 1;
 
+    [Header("Shrinking zone (replaces a round time limit)")]
+    [SerializeField] private Vector3 zoneCenter = Vector3.zero;
+    [Tooltip("Radius at round start. Should cover the whole arena.")]
+    [SerializeField, Min(1f)] private float zoneStartRadius = 24f;
+    [SerializeField, Min(1f)] private float zoneEndRadius = 5f;
+    [Tooltip("Seconds after round start before the zone starts to shrink.")]
+    [SerializeField, Min(0f)] private float zoneStartDelaySeconds = 20f;
+    [SerializeField, Min(1f)] private float zoneShrinkSeconds = 70f;
+    [Tooltip("Damage per second for everyone outside the zone.")]
+    [SerializeField, Min(1f)] private float zoneDamagePerSecond = 6f;
+
     [Header("Respawn (inside a live round)")]
     [Tooltip("Respawn time after the first death of a round.")]
-    [SerializeField, Min(0.5f)] private float baseRespawnSeconds = 3.5f;
-    [Tooltip("Added for every further death of the same player in the same round.")]
-    [SerializeField, Min(0f)] private float respawnIncreasePerDeath = 2f;
-    [SerializeField, Min(0.5f)] private float maxRespawnSeconds = 15f;
+    [SerializeField, Min(0.5f)] private float baseRespawnSeconds = 3f;
+    [Tooltip("Extra time added on the 2nd death. Every further death adds 1 s more than the one before: 3, 7, 12, 18, 25, 33 ...")]
+    [SerializeField, Min(0f)] private float firstRespawnStepSeconds = 4f;
+    [Tooltip("Safety cap so the wait can never grow absurdly long.")]
+    [SerializeField, Min(0.5f)] private float maxRespawnSeconds = 60f;
     [Tooltip("Respawn time while waiting for players (free practice).")]
     [SerializeField, Min(0.5f)] private float waitingRespawnSeconds = 2f;
 
@@ -54,6 +66,7 @@ public sealed class MatchManager : NetworkBehaviour
     private readonly NetworkVariable<int> roundNumber = new NetworkVariable<int>(0);
     private readonly NetworkVariable<int> roundWinner = new NetworkVariable<int>(-1);
     private readonly NetworkVariable<double> phaseEndsAt = new NetworkVariable<double>(0d);
+    private readonly NetworkVariable<double> liveStartedAt = new NetworkVariable<double>(0d);
 
     // ---- server-only state
     private readonly Dictionary<ulong, int> teamByClient = new Dictionary<ulong, int>();
@@ -66,6 +79,11 @@ public sealed class MatchManager : NetworkBehaviour
     private static int localTeam = -1;
     private static bool localPlayerAlive;
     private float respawnEndsAt;
+
+    private double lastZoneTick;
+    private const float ZoneTickSeconds = 0.5f;
+    private LineRenderer zoneRingGround;
+    private LineRenderer zoneRingTop;
 
     private GUIStyle boxStyle;
     private GUIStyle scoreStyle;
@@ -145,6 +163,7 @@ public sealed class MatchManager : NetworkBehaviour
         }
 
         StopAllCoroutines();
+        DestroyZoneVisuals();
         pendingSpawns.Clear();
         teamByClient.Clear();
         deathsThisRound.Clear();
@@ -153,7 +172,12 @@ public sealed class MatchManager : NetworkBehaviour
 
     private void Update()
     {
-        if (!IsSpawned || !IsServer)
+        if (!IsSpawned)
+            return;
+
+        UpdateZoneVisual();
+
+        if (!IsServer)
             return;
 
         double now = NetworkManager.ServerTime.Time;
@@ -178,8 +202,8 @@ public sealed class MatchManager : NetworkBehaviour
 
             case MatchPhase.Live:
                 CheckRoundWin();
-                if (phase.Value == MatchPhase.Live && now >= phaseEndsAt.Value)
-                    EndRoundByTimer();
+                if (phase.Value == MatchPhase.Live)
+                    TickZoneDamage(now);
                 break;
 
             case MatchPhase.RoundEnd:
@@ -264,6 +288,7 @@ public sealed class MatchManager : NetworkBehaviour
         alive.Clear();
         spawnCursor[0] = 0;
         spawnCursor[1] = 0;
+        CaptureZone.ServerResetAll();
 
         roundNumber.Value++;
         roundWinner.Value = -1;
@@ -277,8 +302,11 @@ public sealed class MatchManager : NetworkBehaviour
 
     private void BeginLive()
     {
+        double now = NetworkManager.ServerTime.Time;
+        liveStartedAt.Value = now;
+        lastZoneTick = now;
+        phaseEndsAt.Value = 0d; // no time limit
         phase.Value = MatchPhase.Live;
-        phaseEndsAt.Value = NetworkManager.ServerTime.Time + roundTimeSeconds;
     }
 
     private void CheckRoundWin()
@@ -295,26 +323,6 @@ public sealed class MatchManager : NetworkBehaviour
             EndRound(1);
         else if (aliveTeam1 == 0)
             EndRound(0);
-    }
-
-    private void EndRoundByTimer()
-    {
-        int aliveTeam0 = CountAlive(0);
-        int aliveTeam1 = CountAlive(1);
-
-        if (aliveTeam0 != aliveTeam1)
-        {
-            EndRound(aliveTeam0 > aliveTeam1 ? 0 : 1);
-            return;
-        }
-
-        int healthTeam0 = SumHealth(0);
-        int healthTeam1 = SumHealth(1);
-
-        if (healthTeam0 != healthTeam1)
-            EndRound(healthTeam0 > healthTeam1 ? 0 : 1);
-        else
-            EndRound(DrawResult);
     }
 
     private void EndRound(int winner)
@@ -348,24 +356,132 @@ public sealed class MatchManager : NetworkBehaviour
         return count;
     }
 
-    private int SumHealth(int team)
+    // -------------------------------------------------------------------- zone
+
+    public MatchPhase Phase => phase.Value;
+
+    /// <summary>Current radius of the shrinking zone (same result on every machine).</summary>
+    public float GetZoneRadius()
     {
-        int total = 0;
+        double elapsed = NetworkManager.ServerTime.Time - liveStartedAt.Value;
+        if (elapsed <= zoneStartDelaySeconds)
+            return zoneStartRadius;
+
+        float t = Mathf.Clamp01((float)((elapsed - zoneStartDelaySeconds) / zoneShrinkSeconds));
+        return Mathf.Lerp(zoneStartRadius, zoneEndRadius, t);
+    }
+
+    public bool IsOutsideZone(Vector3 position)
+    {
+        Vector3 delta = position - zoneCenter;
+        delta.y = 0f;
+        return delta.magnitude > GetZoneRadius();
+    }
+
+    private void TickZoneDamage(double now)
+    {
+        if (now - lastZoneTick < ZoneTickSeconds)
+            return;
+
+        lastZoneTick = now;
+        int damage = Mathf.Max(1, Mathf.RoundToInt(zoneDamagePerSecond * ZoneTickSeconds));
+
+        // Copy: a lethal tick removes the player from 'alive' while we iterate.
+        foreach (ulong clientId in new List<ulong>(alive))
+        {
+            if (phase.Value != MatchPhase.Live)
+                break;
+
+            if (!NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
+                || client.PlayerObject == null)
+                continue;
+
+            if (!IsOutsideZone(client.PlayerObject.transform.position))
+                continue;
+
+            NetworkPlayerHealth health = client.PlayerObject.GetComponent<NetworkPlayerHealth>();
+            if (health != null)
+                health.ApplyDamage(damage);
+        }
+    }
+
+    /// <summary>Server only: which teams have a living player inside the given circle.</summary>
+    public void ServerGetTeamPresence(Vector3 center, float radius, out bool team0Inside, out bool team1Inside)
+    {
+        team0Inside = false;
+        team1Inside = false;
+
         foreach (ulong clientId in alive)
         {
-            if (!teamByClient.TryGetValue(clientId, out int clientTeam) || clientTeam != team)
+            if (!teamByClient.TryGetValue(clientId, out int clientTeam))
                 continue;
 
             if (!NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
                 || client.PlayerObject == null)
                 continue;
 
-            NetworkPlayerHealth health = client.PlayerObject.GetComponent<NetworkPlayerHealth>();
-            if (health != null)
-                total += health.CurrentHealth;
+            Vector3 delta = client.PlayerObject.transform.position - center;
+            delta.y = 0f;
+            if (delta.sqrMagnitude > radius * radius)
+                continue;
+
+            if (clientTeam == 0)
+                team0Inside = true;
+            else
+                team1Inside = true;
+        }
+    }
+
+    private void UpdateZoneVisual()
+    {
+        if (Application.isBatchMode)
+            return;
+
+        bool show = phase.Value == MatchPhase.Countdown || phase.Value == MatchPhase.Live;
+        if (!show)
+        {
+            if (zoneRingGround != null) zoneRingGround.enabled = false;
+            if (zoneRingTop != null) zoneRingTop.enabled = false;
+            return;
         }
 
-        return total;
+        if (zoneRingGround == null)
+        {
+            Color danger = new Color(1f, 0.15f, 0.15f, 1f);
+            zoneRingGround = ZoneVisuals.CreateRing(transform, "Zone Ring Ground", 0.35f, danger);
+            zoneRingTop = ZoneVisuals.CreateRing(transform, "Zone Ring Top", 0.2f, danger);
+        }
+
+        zoneRingGround.enabled = true;
+        zoneRingTop.enabled = true;
+
+        float radius = phase.Value == MatchPhase.Live ? GetZoneRadius() : zoneStartRadius;
+        ZoneVisuals.SetRing(zoneRingGround, zoneCenter + Vector3.up * 0.15f, radius);
+        ZoneVisuals.SetRing(zoneRingTop, zoneCenter + Vector3.up * 3f, radius);
+    }
+
+    private void DestroyZoneVisuals()
+    {
+        if (zoneRingGround != null)
+            Destroy(zoneRingGround.gameObject);
+
+        if (zoneRingTop != null)
+            Destroy(zoneRingTop.gameObject);
+    }
+
+    private string GetLiveStatus()
+    {
+        double elapsed = NetworkManager.ServerTime.Time - liveStartedAt.Value;
+        string zone;
+
+        if (elapsed < zoneStartDelaySeconds)
+            zone = "ZONE CLOSES IN " + Mathf.CeilToInt((float)(zoneStartDelaySeconds - elapsed));
+        else if (elapsed < zoneStartDelaySeconds + zoneShrinkSeconds)
+            zone = "ZONE SHRINKING";
+        else
+            zone = "ZONE CLOSED";
+
+        return "ROUND " + roundNumber.Value + "  -  " + zone;
     }
 
     // ----------------------------------------------------------- death / respawn
@@ -389,10 +505,13 @@ public sealed class MatchManager : NetworkBehaviour
             deaths++;
             deathsThisRound[clientId] = deaths;
 
-            // 1st death: base time, every further death in the round adds more.
+            // Death n waits base + sum of steps (step grows by 1 each death):
+            // 3, 7, 12, 18, 25, 33 ... = base + (n-1)*firstStep + (n-1)(n-2)/2
             float delay = Mathf.Min(
                 maxRespawnSeconds,
-                baseRespawnSeconds + (deaths - 1) * respawnIncreasePerDeath);
+                baseRespawnSeconds
+                    + (deaths - 1) * firstRespawnStepSeconds
+                    + (deaths - 1) * (deaths - 2) * 0.5f);
 
             QueueSpawn(clientId, delay);
             ShowRespawnTimerRpc(clientId, delay);
@@ -615,7 +734,7 @@ public sealed class MatchManager : NetworkBehaviour
                 status = $"ROUND {roundNumber.Value}  -  STARTS IN {Mathf.CeilToInt(remaining)}";
                 break;
             case MatchPhase.Live:
-                status = $"ROUND {roundNumber.Value}  -  {Mathf.FloorToInt(remaining / 60f)}:{Mathf.FloorToInt(remaining % 60f):00}";
+                status = GetLiveStatus();
                 break;
             case MatchPhase.RoundEnd:
                 status = $"ROUND {roundNumber.Value} OVER";
@@ -633,6 +752,33 @@ public sealed class MatchManager : NetworkBehaviour
                 new Rect(centerX - 200f, 74f, 400f, 20f),
                 $"YOU: {Colored(GetTeamName(localTeam), localTeam)}",
                 statusStyle);
+        }
+
+        // Active team buffs (from held capture zones)
+        if (localTeam >= 0)
+        {
+            string buffs = string.Empty;
+            foreach (CaptureZone zone in CaptureZone.All)
+            {
+                if (zone != null && zone.OwnerTeam == localTeam)
+                    buffs += (buffs.Length > 0 ? "   " : string.Empty) + zone.BuffText;
+            }
+
+            if (buffs.Length > 0)
+                GUI.Label(new Rect(centerX - 200f, 92f, 400f, 20f), "BUFFS: " + buffs, statusStyle);
+        }
+
+        // Warning while the local player stands outside the shrinking zone
+        if (phase.Value == MatchPhase.Live && localPlayerAlive)
+        {
+            NetworkObject localPlayer = NetworkManager.SpawnManager.GetLocalPlayerObject();
+            if (localPlayer != null && IsOutsideZone(localPlayer.transform.position))
+            {
+                GUI.Label(
+                    new Rect(0f, Screen.height * 0.2f, Screen.width, 50f),
+                    "<color=#ff3030>OUTSIDE THE ZONE!</color>",
+                    bannerStyle);
+            }
         }
 
         // Round / match result banner

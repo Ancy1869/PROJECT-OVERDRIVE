@@ -102,7 +102,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             return;
 
         // After a lethal hit the target object is despawned, so only the result is used.
-        if (targetHealth.TryApplyDamage(damage, out bool targetEliminated))
+        // Team damage buff from held capture zones (1 = no buff).
+        float damageMultiplier = shooterHealth != null ? CaptureZone.GetDamageMultiplier(shooterHealth.Team) : 1f;
+        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(damage * damageMultiplier));
+
+        if (targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated))
             ConfirmHitRpc(targetEliminated);
     }
 

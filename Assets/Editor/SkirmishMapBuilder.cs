@@ -58,6 +58,10 @@ public static class SkirmishMapBuilder
 
         ConfigureNetworking(playerPrefab);
 
+        // Capture zones: only buffs, they do not win rounds.
+        CreateCaptureZone("Capture Zone Speed", new Vector3(0f, 0.05f, -6.5f), ZoneBuff.Speed);
+        CreateCaptureZone("Capture Zone Damage", new Vector3(0f, 0.05f, 6.5f), ZoneBuff.Damage);
+
         GameObject matchObject = new GameObject("MatchManager");
         matchObject.AddComponent<NetworkObject>();
         matchObject.AddComponent<MatchManager>();
@@ -93,50 +97,50 @@ public static class SkirmishMapBuilder
         Material alphaMat,
         Material bravoMat)
     {
-        // Arena is 64 x 40 m. Team ALPHA spawns west (-x), team BRAVO east (+x).
-        Box("Floor", parent, new Vector3(0f, -0.5f, 0f), new Vector3(64f, 1f, 40f), floorMat);
+        // Small test arena: 40 x 24 m. Team ALPHA spawns west (-x), team BRAVO east (+x).
+        Box("Floor", parent, new Vector3(0f, -0.5f, 0f), new Vector3(40f, 1f, 24f), floorMat);
 
         // Colored spawn pads
-        Box("Spawn Pad ALPHA", parent, new Vector3(-26f, 0.025f, 0f), new Vector3(10f, 0.05f, 24f), alphaMat);
-        Box("Spawn Pad BRAVO", parent, new Vector3(26f, 0.025f, 0f), new Vector3(10f, 0.05f, 24f), bravoMat);
+        Box("Spawn Pad ALPHA", parent, new Vector3(-16f, 0.025f, 0f), new Vector3(6f, 0.05f, 16f), alphaMat);
+        Box("Spawn Pad BRAVO", parent, new Vector3(16f, 0.025f, 0f), new Vector3(6f, 0.05f, 16f), bravoMat);
 
         // Outer walls
-        Box("Wall North", parent, new Vector3(0f, 3f, 20.5f), new Vector3(66f, 6f, 1f), wallMat);
-        Box("Wall South", parent, new Vector3(0f, 3f, -20.5f), new Vector3(66f, 6f, 1f), wallMat);
-        Box("Wall West", parent, new Vector3(-32.5f, 3f, 0f), new Vector3(1f, 6f, 42f), wallMat);
-        Box("Wall East", parent, new Vector3(32.5f, 3f, 0f), new Vector3(1f, 6f, 42f), wallMat);
+        Box("Wall North", parent, new Vector3(0f, 3f, 12.5f), new Vector3(42f, 6f, 1f), wallMat);
+        Box("Wall South", parent, new Vector3(0f, 3f, -12.5f), new Vector3(42f, 6f, 1f), wallMat);
+        Box("Wall West", parent, new Vector3(-20.5f, 3f, 0f), new Vector3(1f, 6f, 26f), wallMat);
+        Box("Wall East", parent, new Vector3(20.5f, 3f, 0f), new Vector3(1f, 6f, 26f), wallMat);
 
-        // Spawn room fronts: two wall segments each with a 10 m opening in the middle.
+        // Spawn room fronts: two wall segments each with a 6 m opening in the middle.
         foreach (float side in new[] { -1f, 1f })
         {
-            float x = side * 17f;
-            Box("Spawn Wall N " + side, parent, new Vector3(x, 2f, 12.5f), new Vector3(1f, 4f, 15f), wallMat);
-            Box("Spawn Wall S " + side, parent, new Vector3(x, 2f, -12.5f), new Vector3(1f, 4f, 15f), wallMat);
+            float x = side * 10f;
+            Box("Spawn Wall N " + side, parent, new Vector3(x, 2f, 7.5f), new Vector3(1f, 4f, 9f), wallMat);
+            Box("Spawn Wall S " + side, parent, new Vector3(x, 2f, -7.5f), new Vector3(1f, 4f, 9f), wallMat);
         }
 
         // Central block (full cover)
-        Box("Center Block", parent, new Vector3(0f, 1.5f, 0f), new Vector3(6f, 3f, 6f), coverMat);
+        Box("Center Block", parent, new Vector3(0f, 1.5f, 0f), new Vector3(4f, 3f, 4f), coverMat);
 
-        // Low cover (crouch height, can be jumped over) - mirrored for fairness
+        // Low cover (can be jumped over), pillars and platforms - mirrored for fairness
         foreach (float sx in new[] { -1f, 1f })
         {
             foreach (float sz in new[] { -1f, 1f })
             {
-                Box("Low Cover", parent, new Vector3(sx * 8f, 0.6f, sz * 8f), new Vector3(2f, 1.2f, 4f), coverMat);
-                Box("Pillar", parent, new Vector3(sx * 11f, 2f, sz * 15f), new Vector3(1.5f, 4f, 1.5f), coverMat);
-                Box("Platform", parent, new Vector3(sx * 4f, 0.5f, sz * 14f), new Vector3(8f, 1f, 5f), coverMat);
+                Box("Low Cover", parent, new Vector3(sx * 5f, 0.6f, sz * 5f), new Vector3(2f, 1.2f, 4f), coverMat);
+                Box("Pillar", parent, new Vector3(sx * 7f, 2f, sz * 9f), new Vector3(1.5f, 4f, 1.5f), coverMat);
+                Box("Platform", parent, new Vector3(sx * 3f, 0.5f, sz * 9f), new Vector3(5f, 1f, 3f), coverMat);
             }
         }
     }
 
     private static void BuildSpawnPoints(Transform parent)
     {
-        float[] zPositions = { -9f, -3f, 3f, 9f };
+        float[] zPositions = { -6f, -2f, 2f, 6f };
 
         foreach (float z in zPositions)
         {
-            CreateSpawn(parent, "Spawn ALPHA", 0, new Vector3(-26f, SpawnHeight, z), 90f);
-            CreateSpawn(parent, "Spawn BRAVO", 1, new Vector3(26f, SpawnHeight, z), -90f);
+            CreateSpawn(parent, "Spawn ALPHA", 0, new Vector3(-16f, SpawnHeight, z), 90f);
+            CreateSpawn(parent, "Spawn BRAVO", 1, new Vector3(16f, SpawnHeight, z), -90f);
         }
     }
 
@@ -148,6 +152,14 @@ public static class SkirmishMapBuilder
         spawn.AddComponent<TeamSpawnPoint>().Configure(team);
     }
 
+    private static void CreateCaptureZone(string name, Vector3 position, ZoneBuff buff)
+    {
+        GameObject zoneObject = new GameObject(name);
+        zoneObject.transform.position = position;
+        zoneObject.AddComponent<NetworkObject>();
+        zoneObject.AddComponent<CaptureZone>().Configure(buff, 2.2f);
+    }
+
     private static void SetupOverviewCamera()
     {
         // Seen by players while they are dead (their own camera is destroyed then).
@@ -157,7 +169,7 @@ public static class SkirmishMapBuilder
 
         overview.name = "Overview Camera";
         overview.transform.SetPositionAndRotation(
-            new Vector3(0f, 30f, -26f),
+            new Vector3(0f, 20f, -17f),
             Quaternion.Euler(55f, 0f, 0f));
     }
 
