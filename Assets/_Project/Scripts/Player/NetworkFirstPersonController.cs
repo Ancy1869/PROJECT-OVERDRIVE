@@ -215,7 +215,16 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
 
-        Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + Vector3.up * verticalVelocity;
+        // Personal ability effects: speed boosts and dash.
+        PlayerAbilities abilities = GetComponent<PlayerAbilities>();
+        Vector3 dashMotion = Vector3.zero;
+        if (abilities != null)
+        {
+            speedMultiplier *= abilities.SpeedMultiplier;
+            dashMotion = abilities.ServerConsumeExternalMotion(deltaTime);
+        }
+
+        Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + dashMotion + Vector3.up * verticalVelocity;
         characterController.Move(velocity * deltaTime);
     }
 

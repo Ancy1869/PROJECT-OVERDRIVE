@@ -101,13 +101,24 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (shooterHealth != null && shooterHealth.Team >= 0 && shooterHealth.Team == targetHealth.Team)
             return;
 
-        // After a lethal hit the target object is despawned, so only the result is used.
-        // Team damage buff from held capture zones (1 = no buff).
+        // Damage buffs: team buff from held capture zones x personal ability buff (1 = none).
         float damageMultiplier = shooterHealth != null ? CaptureZone.GetDamageMultiplier(shooterHealth.Team) : 1f;
+        PlayerAbilities shooterAbilities = GetComponent<PlayerAbilities>();
+        if (shooterAbilities != null)
+            damageMultiplier *= shooterAbilities.DamageMultiplier;
+
         int finalDamage = Mathf.Max(1, Mathf.RoundToInt(damage * damageMultiplier));
 
-        if (targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated))
-            ConfirmHitRpc(targetEliminated);
+        // After a lethal hit the target object is despawned, so read what we need first.
+        ulong victimClientId = targetHealth.OwnerClientId;
+
+        if (!targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated))
+            return;
+
+        if (targetEliminated && LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerRegisterKill(OwnerClientId, victimClientId);
+
+        ConfirmHitRpc(targetEliminated);
     }
 
     /// <summary>

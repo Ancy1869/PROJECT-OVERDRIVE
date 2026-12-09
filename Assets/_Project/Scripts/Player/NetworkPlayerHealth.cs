@@ -102,6 +102,15 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     /// <paramref name="killed"/> tells whether this hit eliminated the player.
     /// The player object is despawned on death, so do not use this component afterwards.
     /// </summary>
+    /// <summary>Server only. Heals a living player up to the maximum health.</summary>
+    public void ServerHeal(int amount)
+    {
+        if (!IsServer || amount <= 0 || deathSequenceStarted || currentHealth.Value <= 0)
+            return;
+
+        currentHealth.Value = Mathf.Min(maximumHealth, currentHealth.Value + amount);
+    }
+
     public bool TryApplyDamage(int amount, out bool killed)
     {
         killed = false;

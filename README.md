@@ -25,3 +25,14 @@ Two teams (ALPHA / BRAVO), server-authoritative, first team to **5 round wins** 
 Setup: `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (creates the player prefab), then
 `Tools > PROJECT OVERDRIVE > Build Skirmish Test Map` (creates `Assets/Scenes/Skirmish.unity`).
 Rules can be tuned on the `MatchManager` object. Scenes without a `MatchManager` (e.g. Test Arena) keep the old free-for-all behaviour.
+
+## Abilities, credits and ultimate
+Every player has 3 abilities (**Q** Dash, **E** Stim, **C** Rush) and an ultimate (**X** Overdrive). The kit lives in `AbilityKit.cs` and is
+meant to be replaced by per-hero data later.
+- Abilities use **charges**. Everybody gets the default charges back at the start of every round.
+- Extra charges (up to the max) can be **bought with credits** while dead, during the round countdown or while waiting. Dead players see the buy menu automatically; **B** toggles it, number keys 1-3 buy.
+- Credits: 300 at match start, +300 for a round win, +200 for a loss, +100 per kill.
+- The ultimate charges by **kills (+2) and deaths (+1)**, needs 8 points and is kept across rounds.
+- Abilities cannot be used during countdown or after the round ended.
+
+Setup note: run `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (adds `PlayerAbilities` to the player prefab), then `Build Skirmish Test Map` (adds the `LoadoutManager`).

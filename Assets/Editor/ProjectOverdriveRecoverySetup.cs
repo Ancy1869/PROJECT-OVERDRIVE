@@ -77,6 +77,7 @@ public static class ProjectOverdriveRecoverySetup
         player.AddComponent<NetworkFirstPersonController>();
         player.AddComponent<NetworkPlayerHealth>();
         player.AddComponent<NetworkHitscanWeapon>();
+        player.AddComponent<PlayerAbilities>();
 
         PrefabUtility.SaveAsPrefabAsset(player, PlayerPrefabPath);
         Object.DestroyImmediate(player);

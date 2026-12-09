@@ -114,6 +114,9 @@ public sealed class MatchManager : NetworkBehaviour
         return team == 0 ? "ALPHA" : "BRAVO";
     }
 
+    /// <summary>True while this machine's player is alive (not dead / waiting to respawn).</summary>
+    public static bool LocalPlayerAlive => localPlayerAlive;
+
     public static void SetLocalTeam(int team)
     {
         if (team >= 0)
@@ -278,6 +281,10 @@ public sealed class MatchManager : NetworkBehaviour
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
         roundNumber.Value = 0;
+
+        if (LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerResetMatch();
+
         StartRound();
     }
 
@@ -289,6 +296,10 @@ public sealed class MatchManager : NetworkBehaviour
         spawnCursor[0] = 0;
         spawnCursor[1] = 0;
         CaptureZone.ServerResetAll();
+
+        // Abilities recharge before every round.
+        if (LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerBeginRound();
 
         roundNumber.Value++;
         roundWinner.Value = -1;
@@ -337,6 +348,9 @@ public sealed class MatchManager : NetworkBehaviour
             scoreTeam0.Value++;
         else if (winner == 1)
             scoreTeam1.Value++;
+
+        if (LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerAwardRound(winner);
 
         bool matchOver = scoreTeam0.Value >= roundsToWin || scoreTeam1.Value >= roundsToWin;
         phase.Value = matchOver ? MatchPhase.MatchEnd : MatchPhase.RoundEnd;
@@ -400,8 +414,40 @@ public sealed class MatchManager : NetworkBehaviour
                 continue;
 
             NetworkPlayerHealth health = client.PlayerObject.GetComponent<NetworkPlayerHealth>();
-            if (health != null)
-                health.ApplyDamage(damage);
+            if (health == null)
+                continue;
+
+            // A zone death has no killer, but still charges the victim's ultimate.
+            ulong victimId = health.OwnerClientId;
+            if (health.TryApplyDamage(damage, out bool killed) && killed && LoadoutManager.Instance != null)
+                LoadoutManager.Instance.ServerRegisterDeath(victimId);
+        }
+    }
+
+    /// <summary>Server only: team of a player (-1 if unknown).</summary>
+    public int ServerGetTeam(ulong clientId)
+    {
+        return teamByClient.TryGetValue(clientId, out int team) ? team : -1;
+    }
+
+    /// <summary>
+    /// Server only: abilities may be bought while waiting, during the round countdown,
+    /// and while dead inside a live round.
+    /// </summary>
+    public bool ServerCanBuy(ulong clientId)
+    {
+        if (!IsServer)
+            return false;
+
+        switch (phase.Value)
+        {
+            case MatchPhase.Waiting:
+            case MatchPhase.Countdown:
+                return true;
+            case MatchPhase.Live:
+                return !alive.Contains(clientId);
+            default:
+                return false;
         }
     }
 
@@ -624,6 +670,9 @@ public sealed class MatchManager : NetworkBehaviour
             Destroy(instance);
             return;
         }
+
+        if (instance.GetComponent<PlayerAbilities>() == null)
+            Debug.LogWarning("PROJECT OVERDRIVE: Player prefab has no PlayerAbilities. Run Tools > PROJECT OVERDRIVE > Rebuild Test Setup.");
 
         networkObject.SpawnAsPlayerObject(clientId, true);
 

@@ -62,6 +62,10 @@ public static class SkirmishMapBuilder
         CreateCaptureZone("Capture Zone Speed", new Vector3(0f, 0.05f, -6.5f), ZoneBuff.Speed);
         CreateCaptureZone("Capture Zone Damage", new Vector3(0f, 0.05f, 6.5f), ZoneBuff.Damage);
 
+        GameObject loadoutObject = new GameObject("LoadoutManager");
+        loadoutObject.AddComponent<NetworkObject>();
+        loadoutObject.AddComponent<LoadoutManager>();
+
         GameObject matchObject = new GameObject("MatchManager");
         matchObject.AddComponent<NetworkObject>();
         matchObject.AddComponent<MatchManager>();
@@ -177,7 +181,9 @@ public static class SkirmishMapBuilder
     {
         GameObject managerObject = new GameObject("Network Manager");
         NetworkManager manager = managerObject.AddComponent<NetworkManager>();
-        managerObject.AddComponent<Unity.Netcode.Transports.UTP.UnityTransport>();
+        Unity.Netcode.Transports.UTP.UnityTransport transport =
+            managerObject.AddComponent<Unity.Netcode.Transports.UTP.UnityTransport>();
+        manager.NetworkConfig.NetworkTransport = transport;
         manager.NetworkConfig.PlayerPrefab = playerPrefab;
 
         new GameObject("NetworkUI").AddComponent<NetworkSessionUI>();
