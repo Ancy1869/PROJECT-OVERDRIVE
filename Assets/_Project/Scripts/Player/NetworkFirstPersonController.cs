@@ -35,7 +35,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private Vector2 receivedMoveInput;
     private float receivedYaw;
-    private bool receivedJump;
+    private bool jumpRequested;
+    private float jumpBufferTimer;
+    private float lastGroundedTime = -100f;
     private float verticalVelocity;
     private float localYaw;
     private float localPitch;
@@ -125,29 +127,53 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         }
 
         if (IsServer)
-        {
-            StoreInput(moveInput, localYaw, jumpPressed);
-        }
+            StoreInput(moveInput, localYaw);
         else
+            SubmitInputRpc(moveInput, localYaw);
+
+        // Send jump as a reliable one-shot event; continuous movement stays unreliable.
+        if (jumpPressed)
         {
-            SubmitInputRpc(moveInput, localYaw, jumpPressed);
+            if (IsServer) QueueJump();
+            else SubmitJumpRpc();
         }
     }
 
     [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]
-    private void SubmitInputRpc(Vector2 moveInput, float yaw, bool jumpPressed)
+    private void SubmitInputRpc(Vector2 moveInput, float yaw)
     {
         if (!float.IsFinite(yaw))
             return;
 
-        StoreInput(Vector2.ClampMagnitude(moveInput, 1f), yaw, jumpPressed);
+        StoreInput(Vector2.ClampMagnitude(moveInput, 1f), yaw);
     }
 
-    private void StoreInput(Vector2 moveInput, float yaw, bool jumpPressed)
+    private void StoreInput(Vector2 moveInput, float yaw)
     {
         receivedMoveInput = Vector2.ClampMagnitude(moveInput, 1f);
         receivedYaw = yaw;
-        receivedJump = jumpPressed;
+    }
+
+    [Rpc(SendTo.Server)]
+    private void SubmitJumpRpc() => QueueJump();
+
+    private void QueueJump()
+    {
+        jumpRequested = true;
+        jumpBufferTimer = 0.15f;
+    }
+
+    private bool IsGroundedReliable()
+    {
+        if (characterController.isGrounded)
+            return true;
+
+        // isGrounded may briefly flicker false on flat ground.
+        Vector3 origin = transform.position + Vector3.up * 0.05f;
+        float groundDistance = characterController.height * 0.5f
+            + characterController.skinWidth + 0.12f;
+        return Physics.Raycast(origin, Vector3.down, groundDistance,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
     }
 
     private void SimulateMovement(float deltaTime)
@@ -161,13 +187,25 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         bool movementAllowed = MatchManager.MovementAllowed;
         Vector2 moveInput = movementAllowed ? receivedMoveInput : Vector2.zero;
 
-        if (characterController.isGrounded && verticalVelocity < 0f)
-            verticalVelocity = -2f;
+        jumpBufferTimer = Mathf.Max(0f, jumpBufferTimer - deltaTime);
+        bool grounded = IsGroundedReliable();
+        if (grounded)
+        {
+            lastGroundedTime = Time.time;
+            if (verticalVelocity < 0f)
+                verticalVelocity = -2f;
+        }
 
-        if (receivedJump && movementAllowed && characterController.isGrounded)
+        // Brief input buffer and coyote window smooth out grounded-state flicker.
+        bool canJump = Time.time - lastGroundedTime <= 0.12f;
+        if (jumpRequested && jumpBufferTimer > 0f && movementAllowed && canJump)
+        {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            jumpBufferTimer = 0f;
+            lastGroundedTime = -100f;
+        }
 
-        receivedJump = false;
+        jumpRequested = false;
         verticalVelocity += gravity * deltaTime;
 
         Vector3 horizontal = Quaternion.Euler(0f, receivedYaw, 0f)

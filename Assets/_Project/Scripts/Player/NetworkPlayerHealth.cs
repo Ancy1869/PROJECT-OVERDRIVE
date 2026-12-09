@@ -26,6 +26,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         NetworkVariableWritePermission.Server);
 
     private bool deathSequenceStarted;
+    private static readonly RaycastHit[] visibilityHits = new RaycastHit[24];
 
     public int CurrentHealth => currentHealth.Value;
     public int MaximumHealth => maximumHealth;
@@ -228,6 +229,35 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             DrawOverheadHealthBar();
     }
 
+
+    private bool IsHealthBarOccluded(Camera viewCamera, Vector3 targetPoint)
+    {
+        Vector3 origin = viewCamera.transform.position;
+        Vector3 direction = targetPoint - origin;
+        float distance = direction.magnitude;
+        if (distance <= 0.01f)
+            return false;
+
+        int hitCount = Physics.RaycastNonAlloc(
+            origin, direction / distance, visibilityHits, distance,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            Transform hitTransform = visibilityHits[i].transform;
+            if (hitTransform == null)
+                continue;
+
+            // Ignore the target player's own body; other solid colliders occlude the bar.
+            if (hitTransform == transform || hitTransform.IsChildOf(transform))
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
+
     private void DrawOwnHealthBar()
     {
         const float width = 250f;
@@ -264,7 +294,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         Vector3 screenPosition = viewCamera.WorldToScreenPoint(
             transform.position + Vector3.up * 1.35f);
 
-        if (screenPosition.z <= 0f)
+        if (screenPosition.z <= 0f || IsHealthBarOccluded(viewCamera, transform.position + Vector3.up * 1.35f))
             return;
 
         const float width = 110f;
