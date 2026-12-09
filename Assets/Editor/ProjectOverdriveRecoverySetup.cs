@@ -6,11 +6,12 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Unity.Netcode;
 using Unity.Netcode.Components;
+using Unity.Netcode.Transports.UTP;
 
-///
-/// Recreates the missing PROJECT OVERDRIVE test player prefab and scene setup.
+/// <summary>
+/// Recreates the PROJECT OVERDRIVE test player prefab and scene setup.
 /// Run via Tools > PROJECT OVERDRIVE > Rebuild Test Setup.
-///
+/// </summary>
 public static class ProjectOverdriveRecoverySetup
 {
     private const string PlayerPrefabPath = "Assets/_Project/Prefabs/Players/Player.prefab";
@@ -52,7 +53,7 @@ public static class ProjectOverdriveRecoverySetup
         AssetDatabase.Refresh();
         EditorUtility.DisplayDialog(
             "PROJECT OVERDRIVE",
-            "Test setup rebuilt. Player.prefab was created with movement, health and hitscan weapon components.",
+            "Test setup rebuilt. NetworkManager now has an explicitly assigned UnityTransport.",
             "OK");
     }
 
@@ -106,10 +107,17 @@ public static class ProjectOverdriveRecoverySetup
         {
             GameObject managerObject = new GameObject("Network Manager");
             manager = managerObject.AddComponent<NetworkManager>();
-            managerObject.AddComponent<Unity.Netcode.Transports.UTP.UnityTransport>();
         }
 
+        // Always ensure the transport exists and is the transport selected by NGO.
+        UnityTransport transport = manager.GetComponent<UnityTransport>();
+        if (transport == null)
+            transport = manager.gameObject.AddComponent<UnityTransport>();
+
+        manager.NetworkConfig.NetworkTransport = transport;
         manager.NetworkConfig.PlayerPrefab = playerPrefab;
+
+        EditorUtility.SetDirty(transport);
         EditorUtility.SetDirty(manager);
     }
 

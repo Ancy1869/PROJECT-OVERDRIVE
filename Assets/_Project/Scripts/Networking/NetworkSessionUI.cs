@@ -1,25 +1,20 @@
 using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 
 /// <summary>
 /// Temporary development UI for starting and stopping an NGO session.
-/// Attach this to a scene object while testing multiplayer.
-/// Replace this OnGUI panel with the real menu UI later.
+/// Ensures the NetworkManager has a valid UnityTransport before starting.
 /// </summary>
 public sealed class NetworkSessionUI : MonoBehaviour
 {
     private string statusMessage = "Not connected";
     private NetworkManager subscribedManager;
 
-    private void OnEnable()
-    {
-        TrySubscribe();
-    }
+    private void OnEnable() => TrySubscribe();
 
     private void Update()
     {
-        // The NetworkManager may be created after this component is enabled.
-        // Also handle a NetworkManager instance being replaced.
         if (subscribedManager != NetworkManager.Singleton)
         {
             Unsubscribe();
@@ -27,10 +22,7 @@ public sealed class NetworkSessionUI : MonoBehaviour
         }
     }
 
-    private void OnDisable()
-    {
-        Unsubscribe();
-    }
+    private void OnDisable() => Unsubscribe();
 
     private void TrySubscribe()
     {
@@ -57,15 +49,13 @@ public sealed class NetworkSessionUI : MonoBehaviour
 
     private void OnGUI()
     {
-        GUILayout.BeginArea(new Rect(16, 16, 280, 220), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(16, 16, 300, 240), GUI.skin.box);
         GUILayout.Label("PROJECT OVERDRIVE - NETWORK");
 
         NetworkManager manager = NetworkManager.Singleton;
-
         if (manager == null)
         {
             GUILayout.Label("NetworkManager not found in this scene.");
-            GUILayout.Label("Add a NetworkManager with UnityTransport.");
             GUILayout.EndArea();
             return;
         }
@@ -74,21 +64,14 @@ public sealed class NetworkSessionUI : MonoBehaviour
 
         if (!manager.IsListening)
         {
-            if (GUILayout.Button("Start Host"))
-                StartHost();
-
-            if (GUILayout.Button("Start Client"))
-                StartClient();
-
-            if (GUILayout.Button("Start Server"))
-                StartServer();
+            if (GUILayout.Button("Start Host")) StartHost();
+            if (GUILayout.Button("Start Client")) StartClient();
+            if (GUILayout.Button("Start Server")) StartServer();
         }
         else
         {
             GUILayout.Label($"Local Client ID: {manager.LocalClientId}");
-
-            if (GUILayout.Button("Disconnect / Stop"))
-                StopSession();
+            if (GUILayout.Button("Disconnect / Stop")) StopSession();
         }
 
         GUILayout.EndArea();
@@ -96,54 +79,76 @@ public sealed class NetworkSessionUI : MonoBehaviour
 
     public void StartHost()
     {
-        if (!CanStartSession())
+        if (!CanStartSession(out NetworkManager manager))
             return;
 
-        statusMessage = NetworkManager.Singleton.StartHost()
-            ? "Starting as Host..."
-            : "Could not start Host. Check the Console.";
+        bool started = manager.StartHost();
+        statusMessage = started ? "Starting as Host..." : "Could not start Host. Check the Console.";
+        if (!started)
+            Debug.LogError("[PROJECT OVERDRIVE] StartHost returned false. Check NetworkManager and UnityTransport configuration.");
     }
 
     public void StartClient()
     {
-        if (!CanStartSession())
+        if (!CanStartSession(out NetworkManager manager))
             return;
 
-        statusMessage = NetworkManager.Singleton.StartClient()
-            ? "Connecting as Client..."
-            : "Could not start Client. Check the Console.";
+        bool started = manager.StartClient();
+        statusMessage = started ? "Connecting as Client..." : "Could not start Client. Check the Console.";
+        if (!started)
+            Debug.LogError("[PROJECT OVERDRIVE] StartClient returned false. Check NetworkManager and UnityTransport configuration.");
     }
 
     public void StartServer()
     {
-        if (!CanStartSession())
+        if (!CanStartSession(out NetworkManager manager))
             return;
 
-        statusMessage = NetworkManager.Singleton.StartServer()
-            ? "Starting dedicated Server..."
-            : "Could not start Server. Check the Console.";
+        bool started = manager.StartServer();
+        statusMessage = started ? "Starting dedicated Server..." : "Could not start Server. Check the Console.";
+        if (!started)
+            Debug.LogError("[PROJECT OVERDRIVE] StartServer returned false. Check NetworkManager and UnityTransport configuration.");
     }
 
     public void StopSession()
     {
-        if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null || !manager.IsListening)
             return;
 
-        NetworkManager.Singleton.Shutdown();
-        statusMessage = "Disconnected";
+        manager.Shutdown();
+        statusMessage = "Disconnecting...";
     }
 
-    private bool CanStartSession()
+    private bool CanStartSession(out NetworkManager manager)
     {
-        if (NetworkManager.Singleton == null)
+        manager = NetworkManager.Singleton;
+
+        if (manager == null)
         {
             statusMessage = "NetworkManager not found.";
             return false;
         }
 
-        if (NetworkManager.Singleton.IsListening)
+        if (manager.IsListening)
         {
             statusMessage = "A session is already running.";
+            return false;
+        }
+
+        // A missing transport causes NGO to fail during StartHost/StartClient.
+        // Assign UnityTransport explicitly instead of relying only on Inspector serialization.
+        UnityTransport transport = manager.GetComponent<UnityTransport>();
+        if (transport == null)
+            transport = manager.gameObject.AddComponent<UnityTransport>();
+
+        if (manager.NetworkConfig.NetworkTransport != transport)
+            manager.NetworkConfig.NetworkTransport = transport;
+
+        if (manager.NetworkConfig.NetworkTransport == null)
+        {
+            statusMessage = "No network transport available. UnityTransport could not be assigned.";
+            Debug.LogError("[PROJECT OVERDRIVE] NetworkManager has no NetworkTransport. Start was cancelled.");
             return false;
         }
 
@@ -152,20 +157,21 @@ public sealed class NetworkSessionUI : MonoBehaviour
 
     private void HandleServerStarted()
     {
-        statusMessage = NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost
-            ? "Host running"
-            : "Server running";
+        NetworkManager manager = NetworkManager.Singleton;
+        statusMessage = manager != null && manager.IsHost ? "Host running" : "Server running";
     }
 
     private void HandleClientConnected(ulong clientId)
     {
-        if (NetworkManager.Singleton != null && clientId == NetworkManager.Singleton.LocalClientId)
-            statusMessage = NetworkManager.Singleton.IsHost ? "Host running" : "Connected as Client";
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager != null && clientId == manager.LocalClientId)
+            statusMessage = manager.IsHost ? "Host running" : "Connected as Client";
     }
 
     private void HandleClientDisconnected(ulong clientId)
     {
-        if (NetworkManager.Singleton != null && clientId == NetworkManager.Singleton.LocalClientId)
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager != null && clientId == manager.LocalClientId)
             statusMessage = "Disconnected";
     }
 }
