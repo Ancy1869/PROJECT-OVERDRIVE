@@ -17,7 +17,8 @@ public sealed class PlayerLoadout
 ///  - Abilities: every player gets the default charges back at the start of each round.
 ///    More charges (up to the max) can be bought with credits, while dead or during the
 ///    round countdown (and while waiting for players).
-///  - Credits: start amount per match, bonus after every round, bonus per kill.
+///  - Credits: start amount per match, bonus after every round (win / loss),
+///    bonus per kill and a smaller one per death.
 ///  - Ultimate: charged by kills and deaths (like Valorant), kept across rounds.
 ///
 /// All values are server-authoritative. The owning client only gets a copy for the HUD.
@@ -29,9 +30,10 @@ public sealed class LoadoutManager : NetworkBehaviour
 
     [Header("Economy")]
     [SerializeField, Min(0)] private int startCredits = 300;
-    [SerializeField, Min(0)] private int roundWinCredits = 300;
-    [SerializeField, Min(0)] private int roundLossCredits = 200;
-    [SerializeField, Min(0)] private int killCredits = 100;
+    [SerializeField, Min(0)] private int roundWinCredits = 800;
+    [SerializeField, Min(0)] private int roundLossCredits = 600;
+    [SerializeField, Min(0)] private int killCredits = 200;
+    [SerializeField, Min(0)] private int deathCredits = 100;
     [SerializeField, Min(0)] private int maxCredits = 5000;
 
     [Header("Ultimate")]
@@ -186,6 +188,7 @@ public sealed class LoadoutManager : NetworkBehaviour
             return;
 
         PlayerLoadout victim = GetOrCreate(victimClientId);
+        victim.credits = Mathf.Min(maxCredits, victim.credits + deathCredits);
         victim.ultPoints = Mathf.Min(ultPointsRequired, victim.ultPoints + ultPointsPerDeath);
         ServerSync(victimClientId);
     }

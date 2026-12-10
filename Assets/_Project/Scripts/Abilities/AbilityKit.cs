@@ -39,7 +39,7 @@ public sealed class HealAbility : AbilityDefinition
 {
     public override string DisplayName => "STIM";
     public override string KeyLabel => "E";
-    public override int Cost => 200;
+    public override int Cost => 300;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
 
@@ -54,7 +54,7 @@ public sealed class AdrenalineAbility : AbilityDefinition
 {
     public override string DisplayName => "RUSH";
     public override string KeyLabel => "C";
-    public override int Cost => 150;
+    public override int Cost => 200;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
 

@@ -31,7 +31,7 @@ Every player has 3 abilities (**Q** Dash, **E** Stim, **C** Rush) and an ultimat
 meant to be replaced by per-hero data later.
 - Abilities use **charges**. Everybody gets the default charges back at the start of every round.
 - Extra charges (up to the max) can be **bought with credits** while dead, during the round countdown or while waiting. Dead players see the buy menu automatically; **B** toggles it, number keys 1-3 buy.
-- Credits: 300 at match start, +300 for a round win, +200 for a loss, +100 per kill.
+- Credits: 300 at match start, +800 for a round win, +600 for a loss, +200 per kill, +100 per death. Abilities cost 150 (Dash), 200 (Rush), 300 (Stim). Weapons (about 1000) come with the hero system.
 - The ultimate charges by **kills (+2) and deaths (+1)**, needs 8 points and is kept across rounds.
 - Abilities cannot be used during countdown or after the round ended.
 
