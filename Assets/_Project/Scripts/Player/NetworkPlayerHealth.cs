@@ -25,12 +25,29 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         NetworkVariableReadPermission.Everyone,
         NetworkVariableWritePermission.Server);
 
+    // Hero values, set by the server right after spawning (see ServerApplyHero).
+    private readonly NetworkVariable<int> heroId = new NetworkVariable<int>(
+        HeroCatalog.DefaultHeroId,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server);
+
+    // 0 = no hero applied yet (legacy scenes) -> fall back to the serialized value.
+    private readonly NetworkVariable<int> heroMaxHealth = new NetworkVariable<int>(
+        0,
+        NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server);
+
     private bool deathSequenceStarted;
     private static readonly RaycastHit[] visibilityHits = new RaycastHit[24];
 
     public int CurrentHealth => currentHealth.Value;
-    public int MaximumHealth => maximumHealth;
+    public int MaximumHealth => MaxHealth;
+    public int MaxHealth => heroMaxHealth.Value > 0 ? heroMaxHealth.Value : maximumHealth;
     public int Team => team.Value;
+    public int HeroId => heroId.Value;
+
+    /// <summary>True once the server assigned a hero (match mode). Legacy scenes keep their own values.</summary>
+    public bool HeroApplied => heroMaxHealth.Value > 0;
 
     /// <summary>Server only. Called by the MatchManager right after spawning the player.</summary>
     public void ServerSetTeam(int teamIndex)
@@ -39,21 +56,37 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             team.Value = teamIndex;
     }
 
+    /// <summary>
+    /// Server only. Called by the MatchManager right after spawning the player:
+    /// stores the hero and starts the player with that hero's full health.
+    /// </summary>
+    public void ServerApplyHero(int selectedHeroId)
+    {
+        if (!IsServer)
+            return;
+
+        HeroDefinition hero = HeroCatalog.Get(selectedHeroId);
+        heroId.Value = HeroCatalog.IsValid(selectedHeroId) ? selectedHeroId : HeroCatalog.DefaultHeroId;
+        heroMaxHealth.Value = hero.MaxHealth;
+        currentHealth.Value = hero.MaxHealth;
+    }
+
     public override void OnNetworkSpawn()
     {
         deathSequenceStarted = false;
 
         if (IsServer)
-            currentHealth.Value = maximumHealth;
+            currentHealth.Value = MaxHealth;
 
         currentHealth.OnValueChanged += OnHealthChanged;
         team.OnValueChanged += OnTeamChanged;
+        heroMaxHealth.OnValueChanged += OnHeroMaxHealthChanged;
 
         ApplyTeamColor(team.Value);
 
         if (IsOwner)
         {
-            CombatFeedback.SetLocalHealth(currentHealth.Value, maximumHealth);
+            CombatFeedback.SetLocalHealth(currentHealth.Value, MaxHealth);
             MatchManager.SetLocalPlayerAlive(true);
             MatchManager.SetLocalTeam(team.Value);
         }
@@ -63,12 +96,19 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     {
         currentHealth.OnValueChanged -= OnHealthChanged;
         team.OnValueChanged -= OnTeamChanged;
+        heroMaxHealth.OnValueChanged -= OnHeroMaxHealthChanged;
 
         if (IsOwner)
         {
             CombatFeedback.ClearLocalHealth();
             MatchManager.SetLocalPlayerAlive(false);
         }
+    }
+
+    private void OnHeroMaxHealthChanged(int previousValue, int newValue)
+    {
+        if (IsOwner)
+            CombatFeedback.SetLocalHealth(currentHealth.Value, MaxHealth);
     }
 
     private void OnTeamChanged(int previousValue, int newValue)
@@ -97,20 +137,20 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         TryApplyDamage(amount, out _);
     }
 
-    /// <summary>
-    /// Server only. Returns true if damage was actually applied;
-    /// <paramref name="killed"/> tells whether this hit eliminated the player.
-    /// The player object is despawned on death, so do not use this component afterwards.
-    /// </summary>
     /// <summary>Server only. Heals a living player up to the maximum health.</summary>
     public void ServerHeal(int amount)
     {
         if (!IsServer || amount <= 0 || deathSequenceStarted || currentHealth.Value <= 0)
             return;
 
-        currentHealth.Value = Mathf.Min(maximumHealth, currentHealth.Value + amount);
+        currentHealth.Value = Mathf.Min(MaxHealth, currentHealth.Value + amount);
     }
 
+    /// <summary>
+    /// Server only. Returns true if damage was actually applied;
+    /// <paramref name="killed"/> tells whether this hit eliminated the player.
+    /// The player object is despawned on death, so do not use this component afterwards.
+    /// </summary>
     public bool TryApplyDamage(int amount, out bool killed)
     {
         killed = false;
@@ -220,11 +260,11 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         if (!IsOwner)
             return;
 
-        CombatFeedback.SetLocalHealth(newValue, maximumHealth);
+        CombatFeedback.SetLocalHealth(newValue, MaxHealth);
 
         // The lethal hit is covered by the death/despawn flow, not the damage cue.
         if (newValue < previousValue && newValue > 0)
-            CombatFeedback.PlayDamageTaken(previousValue - newValue, newValue, maximumHealth);
+            CombatFeedback.PlayDamageTaken(previousValue - newValue, newValue, MaxHealth);
     }
 
     private void OnGUI()
@@ -274,8 +314,8 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         const float x = 28f;
         float y = Screen.height - 58f;
 
-        float fill = maximumHealth > 0
-            ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
+        float fill = MaxHealth > 0
+            ? Mathf.Clamp01((float)currentHealth.Value / MaxHealth)
             : 0f;
 
         Color previousColor = GUI.color;
@@ -287,7 +327,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
         GUI.color = Color.white;
         GUI.Label(new Rect(x, y - 22f, width, 20f),
-            $"HEALTH  {currentHealth.Value} / {maximumHealth}");
+            $"HEALTH  {currentHealth.Value} / {MaxHealth}");
         GUI.color = previousColor;
     }
 
@@ -310,8 +350,8 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         const float height = 28f;
         float x = screenPosition.x - width * 0.5f;
         float y = Screen.height - screenPosition.y - height * 0.5f;
-        float fill = maximumHealth > 0
-            ? Mathf.Clamp01((float)currentHealth.Value / maximumHealth)
+        float fill = MaxHealth > 0
+            ? Mathf.Clamp01((float)currentHealth.Value / MaxHealth)
             : 0f;
 
         Color previousColor = GUI.color;
@@ -323,7 +363,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
         GUI.color = Color.white;
         GUI.Label(new Rect(x, y + 11f, width, 16f),
-            $"{currentHealth.Value} / {maximumHealth}");
+            $"{currentHealth.Value} / {MaxHealth}");
         GUI.color = previousColor;
     }
 }

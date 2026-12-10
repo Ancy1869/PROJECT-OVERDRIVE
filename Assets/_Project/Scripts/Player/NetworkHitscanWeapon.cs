@@ -16,6 +16,29 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     [SerializeField, Min(0.1f)] private float eyeHeight = 0.7f;
 
     private float nextServerShotTime;
+    private float nextLocalShotTime;
+
+    /// <summary>
+    /// Match mode: the hero decides the weapon values. Legacy scenes (no hero applied)
+    /// keep the values from the Inspector.
+    /// </summary>
+    private void GetStats(out int effectiveDamage, out float effectiveRate, out float effectiveRange, out bool automatic)
+    {
+        effectiveDamage = damage;
+        effectiveRate = shotsPerSecond;
+        effectiveRange = range;
+        automatic = false;
+
+        NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
+        if (health == null || !health.HeroApplied)
+            return;
+
+        WeaponStats weapon = HeroCatalog.Get(health.HeroId).Weapon;
+        effectiveDamage = weapon.Damage;
+        effectiveRate = weapon.ShotsPerSecond;
+        effectiveRange = weapon.Range;
+        automatic = weapon.Automatic;
+    }
 
     private void Update()
     {
@@ -25,13 +48,21 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (Cursor.lockState != CursorLockMode.Locked)
             return;
 
-        if (!Mouse.current.leftButton.wasPressedThisFrame)
+        GetStats(out _, out float rate, out _, out bool automatic);
+
+        // Automatic weapons fire while the button is held, others once per click.
+        bool wantsToFire = automatic
+            ? Mouse.current.leftButton.isPressed
+            : Mouse.current.leftButton.wasPressedThisFrame;
+
+        if (!wantsToFire || Time.time < nextLocalShotTime)
             return;
 
         Camera playerCamera = Camera.main;
         if (playerCamera == null)
             return;
 
+        nextLocalShotTime = Time.time + 1f / Mathf.Max(0.01f, rate);
         FireRpc(playerCamera.transform.position, playerCamera.transform.forward);
     }
 
@@ -53,7 +84,10 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (Vector3.Distance(shotOrigin, expectedOrigin) > 1.5f)
             return;
 
-        float shotInterval = 1f / Mathf.Max(0.01f, shotsPerSecond);
+        GetStats(out int weaponDamage, out float weaponRate, out float weaponRange, out bool automatic);
+
+        // Automatic weapons get a little tolerance so network jitter does not eat shots.
+        float shotInterval = 1f / Mathf.Max(0.01f, weaponRate) * (automatic ? 0.85f : 1f);
         if (Time.time < nextServerShotTime)
             return;
 
@@ -63,7 +97,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         RaycastHit[] hits = Physics.RaycastAll(
             expectedOrigin,
             shotDirection,
-            range,
+            weaponRange,
             Physics.DefaultRaycastLayers,
             QueryTriggerInteraction.Ignore);
 
@@ -107,7 +141,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (shooterAbilities != null)
             damageMultiplier *= shooterAbilities.DamageMultiplier;
 
-        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(damage * damageMultiplier));
+        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(weaponDamage * damageMultiplier));
 
         // After a lethal hit the target object is despawned, so read what we need first.
         ulong victimClientId = targetHealth.OwnerClientId;

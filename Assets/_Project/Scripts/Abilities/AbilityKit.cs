@@ -1,12 +1,11 @@
 /// <summary>
 /// Definition of one ability. Plain C# on purpose: effects run on the server only and
-/// can later be moved into per-hero data (ScriptableObjects) without touching the
-/// charge / economy / input systems.
+/// the same ability can be reused by several heroes (see HeroCatalog).
+/// The key an ability is bound to depends on its SLOT, not on the ability (see HeroKit).
 /// </summary>
 public abstract class AbilityDefinition
 {
     public abstract string DisplayName { get; }
-    public abstract string KeyLabel { get; }
 
     /// <summary>Credits per extra charge in the buy menu.</summary>
     public virtual int Cost => 0;
@@ -23,7 +22,6 @@ public abstract class AbilityDefinition
 public sealed class DashAbility : AbilityDefinition
 {
     public override string DisplayName => "DASH";
-    public override string KeyLabel => "Q";
     public override int Cost => 150;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
@@ -38,7 +36,6 @@ public sealed class DashAbility : AbilityDefinition
 public sealed class HealAbility : AbilityDefinition
 {
     public override string DisplayName => "STIM";
-    public override string KeyLabel => "E";
     public override int Cost => 300;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
@@ -53,7 +50,6 @@ public sealed class HealAbility : AbilityDefinition
 public sealed class AdrenalineAbility : AbilityDefinition
 {
     public override string DisplayName => "RUSH";
-    public override string KeyLabel => "C";
     public override int Cost => 200;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
@@ -68,7 +64,6 @@ public sealed class AdrenalineAbility : AbilityDefinition
 public sealed class OverdriveUltimate : AbilityDefinition
 {
     public override string DisplayName => "OVERDRIVE";
-    public override string KeyLabel => "X";
 
     public override void ServerActivate(PlayerAbilities user)
     {
@@ -79,24 +74,14 @@ public sealed class OverdriveUltimate : AbilityDefinition
 }
 
 /// <summary>
-/// The kit every player uses for now: 3 abilities (slots 0-2) + ultimate (slot 3).
-/// Replace <see cref="Get"/> with a lookup by hero once heroes exist.
+/// Slot layout shared by every hero: 3 abilities (slots 0-2) + ultimate (slot 3).
+/// Which ability sits in which slot is decided per hero in HeroCatalog.
 /// </summary>
 public static class HeroKit
 {
     public const int AbilityCount = 3;
     public const int UltimateSlot = 3;
 
-    private static readonly AbilityDefinition[] slots =
-    {
-        new DashAbility(),
-        new HealAbility(),
-        new AdrenalineAbility(),
-        new OverdriveUltimate()
-    };
-
-    public static AbilityDefinition Get(int slot)
-    {
-        return slots[slot];
-    }
+    /// <summary>Key bound to each slot (matches the input handling in PlayerAbilities).</summary>
+    public static readonly string[] SlotKeys = { "Q", "E", "C", "X" };
 }

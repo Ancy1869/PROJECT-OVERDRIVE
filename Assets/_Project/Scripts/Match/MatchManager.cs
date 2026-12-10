@@ -424,6 +424,20 @@ public sealed class MatchManager : NetworkBehaviour
         }
     }
 
+    /// <summary>
+    /// Server only. A player picked another hero: while waiting / in the countdown they
+    /// respawn right away as that hero. In a live round only dead players can pick, and
+    /// their pending respawn already uses the new hero.
+    /// </summary>
+    public void ServerRespawnForHeroChange(ulong clientId)
+    {
+        if (!IsServer || !teamByClient.ContainsKey(clientId))
+            return;
+
+        if (phase.Value == MatchPhase.Waiting || phase.Value == MatchPhase.Countdown)
+            QueueSpawn(clientId, 0.05f);
+    }
+
     /// <summary>Server only: team of a player (-1 if unknown).</summary>
     public int ServerGetTeam(ulong clientId)
     {
@@ -678,7 +692,15 @@ public sealed class MatchManager : NetworkBehaviour
 
         NetworkPlayerHealth health = instance.GetComponent<NetworkPlayerHealth>();
         if (health != null)
+        {
             health.ServerSetTeam(team);
+
+            // Spawn as the hero the player picked (default hero if none).
+            int heroId = LoadoutManager.Instance != null
+                ? LoadoutManager.Instance.ServerGetHeroId(clientId)
+                : HeroCatalog.DefaultHeroId;
+            health.ServerApplyHero(heroId);
+        }
 
         alive.Add(clientId);
     }

@@ -215,6 +215,10 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
 
+        // Hero base speed (match mode only).
+        if (health != null && health.HeroApplied)
+            speedMultiplier *= HeroCatalog.Get(health.HeroId).SpeedMultiplier;
+
         // Personal ability effects: speed boosts and dash.
         PlayerAbilities abilities = GetComponent<PlayerAbilities>();
         Vector3 dashMotion = Vector3.zero;

@@ -87,7 +87,8 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (!loadout.ServerTryConsume(OwnerClientId, slot))
             return;
 
-        HeroKit.Get(slot).ServerActivate(this);
+        // The ability in this slot depends on the hero the player spawned as.
+        HeroCatalog.GetAbility(health.HeroId, slot).ServerActivate(this);
     }
 
     // ------------------------------------------------ effect API (server only)

@@ -36,3 +36,13 @@ meant to be replaced by per-hero data later.
 - Abilities cannot be used during countdown or after the round ended.
 
 Setup note: run `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (adds `PlayerAbilities` to the player prefab), then `Build Skirmish Test Map` (adds the `LoadoutManager`).
+
+## Hero pick (basics)
+Heroes are defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapon, 3 abilities + ultimate). The three heroes
+there (VANGUARD, STRIKER, BULWARK) are **placeholders** to test the system; real heroes replace them later.
+- Press **H** to open the hero select (it also opens once after joining). Number keys 1-3 or the buttons pick.
+- Picking is possible while waiting, in the round countdown, and while dead in a live round. It is validated on the server.
+- During waiting / countdown you respawn immediately as the new hero; when dead in a live round the next respawn uses it.
+- The hero decides max health, base speed, weapon (damage, fire rate, range, automatic or not) and the ability kit.
+- Changing the hero resets ability charges to the new hero's defaults (extra charges bought before are lost).
+- Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
