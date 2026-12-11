@@ -1,5 +1,13 @@
 using UnityEngine;
 
+/// <summary>Which gunshot sound a weapon uses (see WeaponAudio).</summary>
+public enum WeaponSound
+{
+    Rifle = 0,
+    Smg = 1,
+    Cannon = 2
+}
+
 /// <summary>Weapon values of a hero. Used by NetworkHitscanWeapon.</summary>
 public readonly struct WeaponStats
 {
@@ -8,14 +16,16 @@ public readonly struct WeaponStats
     public readonly float ShotsPerSecond;
     public readonly float Range;
     public readonly bool Automatic;
+    public readonly WeaponSound Sound;
 
-    public WeaponStats(string name, int damage, float shotsPerSecond, float range, bool automatic)
+    public WeaponStats(string name, int damage, float shotsPerSecond, float range, bool automatic, WeaponSound sound)
     {
         Name = name;
         Damage = damage;
         ShotsPerSecond = shotsPerSecond;
         Range = range;
         Automatic = automatic;
+        Sound = sound;
     }
 }
 
@@ -73,21 +83,21 @@ public static class HeroCatalog
         new HeroDefinition(
             "VANGUARD", "ALL-ROUNDER",
             100, 1.0f,
-            new WeaponStats("RIFLE", 25, 4f, 100f, false),
+            new WeaponStats("RIFLE", 25, 4f, 100f, false, WeaponSound.Rifle),
             new AbilityDefinition[] { new DashAbility(), new HealAbility(), new AdrenalineAbility() },
             new OverdriveUltimate()),
 
         new HeroDefinition(
             "STRIKER", "FAST / FRAGILE",
             80, 1.1f,
-            new WeaponStats("SMG", 14, 8f, 70f, true),
+            new WeaponStats("SMG", 14, 8f, 70f, true, WeaponSound.Smg),
             new AbilityDefinition[] { new AdrenalineAbility(), new DashAbility(), new HealAbility() },
             new OverdriveUltimate()),
 
         new HeroDefinition(
             "BULWARK", "TANK / SLOW",
             130, 0.9f,
-            new WeaponStats("CANNON", 55, 1.5f, 120f, false),
+            new WeaponStats("CANNON", 55, 1.5f, 120f, false, WeaponSound.Cannon),
             new AbilityDefinition[] { new HealAbility(), new AdrenalineAbility(), new DashAbility() },
             new OverdriveUltimate())
     };

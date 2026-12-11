@@ -287,9 +287,9 @@ public sealed class LoadoutManager : NetworkBehaviour
         if (!HeroCatalog.IsValid(heroId))
             return;
 
-        // Same windows as buying: waiting, countdown, or dead inside a live round.
+        // Only before the match starts (waiting / countdown of round 1).
         MatchManager match = MatchManager.Instance;
-        if (match != null && !match.ServerCanBuy(sender))
+        if (match != null && !match.IsHeroPickWindowOpen)
             return;
 
         PlayerLoadout loadout = GetOrCreate(sender);
@@ -302,8 +302,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         ApplyDefaultCharges(loadout);
         ServerSync(sender);
 
-        // Waiting / countdown: respawn right away as the new hero.
-        // Dead in a live round: the pending respawn already uses the new hero.
+        // Respawn right away as the new hero.
         if (match != null)
             match.ServerRespawnForHeroChange(sender);
     }
@@ -360,6 +359,10 @@ public sealed class LoadoutManager : NetworkBehaviour
         MatchManager match = MatchManager.Instance;
         MatchPhase phase = match != null ? match.Phase : MatchPhase.Waiting;
 
+        // The hero menu is only usable before the match starts.
+        if (!IsHeroPickWindowOpen())
+            heroMenuOpen = false;
+
         // Back in the round: close the menus.
         if (phase == MatchPhase.Live && MatchManager.LocalPlayerAlive)
         {
@@ -415,14 +418,21 @@ public sealed class LoadoutManager : NetworkBehaviour
             || (phase == MatchPhase.Live && dead);
     }
 
+    /// <summary>Heroes can only be picked before the match (waiting, countdown of round 1).</summary>
+    private static bool IsHeroPickWindowOpen()
+    {
+        MatchManager match = MatchManager.Instance;
+        return match == null || match.IsHeroPickWindowOpen;
+    }
+
     private bool IsHeroMenuVisible()
     {
-        return heroMenuOpen && IsChangeWindowOpen();
+        return heroMenuOpen && IsHeroPickWindowOpen();
     }
 
     private bool IsBuyMenuVisible()
     {
-        if (heroMenuOpen || !IsChangeWindowOpen())
+        if (IsHeroMenuVisible() || !IsChangeWindowOpen())
             return false;
 
         MatchManager match = MatchManager.Instance;
@@ -505,7 +515,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         {
             GUI.Label(
                 new Rect(0f, Screen.height - 130f, Screen.width, 22f),
-                "B: BUY ABILITIES    H: CHOOSE HERO",
+                IsHeroPickWindowOpen() ? "B: BUY ABILITIES    H: CHOOSE HERO" : "B: BUY ABILITIES",
                 smallStyle);
         }
     }
@@ -657,7 +667,7 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         GUI.Label(
             new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
-            "Number keys also pick. You respawn as the new hero. Extra ability charges are lost on a hero change.\nH closes this menu, B opens the buy menu.",
+            "Number keys also pick. Heroes can only be chosen before the match starts.\nExtra ability charges are lost on a hero change. H closes this menu, B opens the buy menu.",
             smallStyle);
 
         GUI.depth = previousDepth;

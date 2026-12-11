@@ -22,12 +22,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     /// Match mode: the hero decides the weapon values. Legacy scenes (no hero applied)
     /// keep the values from the Inspector.
     /// </summary>
-    private void GetStats(out int effectiveDamage, out float effectiveRate, out float effectiveRange, out bool automatic)
+    private void GetStats(
+        out int effectiveDamage,
+        out float effectiveRate,
+        out float effectiveRange,
+        out bool automatic,
+        out WeaponSound sound)
     {
         effectiveDamage = damage;
         effectiveRate = shotsPerSecond;
         effectiveRange = range;
         automatic = false;
+        sound = WeaponSound.Rifle;
 
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         if (health == null || !health.HeroApplied)
@@ -38,6 +44,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         effectiveRate = weapon.ShotsPerSecond;
         effectiveRange = weapon.Range;
         automatic = weapon.Automatic;
+        sound = weapon.Sound;
     }
 
     private void Update()
@@ -48,7 +55,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (Cursor.lockState != CursorLockMode.Locked)
             return;
 
-        GetStats(out _, out float rate, out _, out bool automatic);
+        // No shooting (and no gunshot sound) during the countdown / after the round.
+        if (!MatchManager.CombatAllowed)
+            return;
+
+        GetStats(out _, out float rate, out _, out bool automatic, out WeaponSound sound);
 
         // Automatic weapons fire while the button is held, others once per click.
         bool wantsToFire = automatic
@@ -63,7 +74,21 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             return;
 
         nextLocalShotTime = Time.time + 1f / Mathf.Max(0.01f, rate);
+
+        // The shooter hears the shot immediately, without waiting for the server.
+        WeaponAudio.PlayLocal(sound);
+
         FireRpc(playerCamera.transform.position, playerCamera.transform.forward);
+    }
+
+    /// <summary>
+    /// Server -> everybody except the shooter: positional gunshot sound.
+    /// Purely cosmetic, so it may be dropped under load.
+    /// </summary>
+    [Rpc(SendTo.NotOwner, Delivery = RpcDelivery.Unreliable)]
+    private void ShotFiredRpc(Vector3 position, WeaponSound sound)
+    {
+        WeaponAudio.PlayAt(position, sound);
     }
 
     [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable)]
@@ -84,7 +109,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (Vector3.Distance(shotOrigin, expectedOrigin) > 1.5f)
             return;
 
-        GetStats(out int weaponDamage, out float weaponRate, out float weaponRange, out bool automatic);
+        GetStats(out int weaponDamage, out float weaponRate, out float weaponRange, out bool automatic, out WeaponSound weaponSound);
 
         // Automatic weapons get a little tolerance so network jitter does not eat shots.
         float shotInterval = 1f / Mathf.Max(0.01f, weaponRate) * (automatic ? 0.85f : 1f);
@@ -93,6 +118,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         nextServerShotTime = Time.time + shotInterval;
         shotDirection.Normalize();
+
+        // Everybody else hears the shot where the shooter stands.
+        ShotFiredRpc(expectedOrigin, weaponSound);
 
         RaycastHit[] hits = Physics.RaycastAll(
             expectedOrigin,

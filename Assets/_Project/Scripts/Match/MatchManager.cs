@@ -373,6 +373,15 @@ public sealed class MatchManager : NetworkBehaviour
     // -------------------------------------------------------------------- zone
 
     public MatchPhase Phase => phase.Value;
+    public int RoundNumber => roundNumber.Value;
+
+    /// <summary>
+    /// The hero can only be chosen before the match starts: while waiting for players and
+    /// in the countdown of round 1. Switching heroes inside a running match is not allowed.
+    /// </summary>
+    public bool IsHeroPickWindowOpen =>
+        phase.Value == MatchPhase.Waiting
+        || (phase.Value == MatchPhase.Countdown && roundNumber.Value <= 1);
 
     /// <summary>Current radius of the shrinking zone (same result on every machine).</summary>
     public float GetZoneRadius()
