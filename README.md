@@ -51,3 +51,18 @@ there (VANGUARD, STRIKER, BULWARK) are **placeholders** to test the system; real
 The shooter hears their own shot immediately (local). Everybody else hears it positioned at the shooter (3D, sent by the server).
 Each weapon has a sound type (`WeaponSound`: Rifle, Smg, Cannon). The sounds are generated placeholders; real clips can be dropped into any
 `Resources/Feedback/` folder as `Shot_Rifle`, `Shot_Smg`, `Shot_Cannon` and replace them automatically.
+
+## Lobby and quick match (Closed Beta networking)
+Entry point is the **Lobby** scene (`Tools > PROJECT OVERDRIVE > Build Lobby Scene`, it becomes the first scene in the Build Settings).
+- **FIND MATCH** uses Unity *Quick Join* (Multiplayer Services SDK): it joins an open session or, if there is none, creates one and
+  that player automatically becomes the **host** (over Unity Relay, no port forwarding).
+- Once the session is full (2 players = one per team for now) the host locks it and loads the `Skirmish` scene for everybody.
+- Players are spawned by the `MatchManager` in the game scene, not in the lobby.
+- **LEAVE MATCH** (button or **F10**) returns to the lobby. If the host leaves, the session ends and everybody returns to the lobby.
+- Start a build with `-players 1` for a solo test (the match then stays in the waiting phase), or `-profile name` to choose the login profile.
+  Every launch uses its own anonymous profile by default, so several instances on one PC are different players.
+
+One-time setup: link the project to a Unity project (`Project Settings > Services`) and enable Lobby and Relay in the Unity dashboard.
+The `Skirmish` scene can still be started directly with its own Host / Client buttons for development.
+Known limits of this stage: the host has a latency advantage and can cheat, and there is no host migration. Early Access replaces the host with a dedicated server;
+only the networking layer (`MatchmakingFlow`) changes for that, the match rules stay.

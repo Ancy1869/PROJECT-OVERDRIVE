@@ -1,0 +1,501 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Unity.Netcode;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
+using Unity.Services.Multiplayer;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+
+public enum MatchmakingState
+{
+    Idle,
+    Connecting,        // signing in to Unity services
+    Searching,         // quick join / creating a session
+    WaitingForPlayers, // in a session, waiting until it is full
+    StartingMatch,     // host is loading the game scene
+    InMatch,
+    Error
+}
+
+/// <summary>
+/// Quick match without dedicated servers (Closed Beta):
+///  1. Press FIND MATCH in the Lobby scene.
+///  2. Unity "Quick Join" looks for an open session. If there is none, this player
+///     creates one and automatically becomes the host (relay, no port forwarding).
+///  3. As soon as the session is full the host locks it and loads the game scene for everybody.
+///  4. LEAVE MATCH (or the host quitting) brings everybody back to the Lobby.
+///
+/// Created automatically (no scene setup needed). Only the networking layer lives here:
+/// the match rules stay in MatchManager, so for Early Access (dedicated servers) only
+/// "who runs the server" changes.
+///
+/// Requires: project linked to a Unity project (Project Settings > Services) and the
+/// Multiplayer Services package (added to Packages/manifest.json).
+/// </summary>
+public sealed class MatchmakingFlow : MonoBehaviour
+{
+    public const string LobbySceneName = "Lobby";
+    public const string GameSceneName = "Skirmish";
+
+    private const int DefaultPlayersPerMatch = 2;
+    private static int playersPerMatch;
+
+    /// <summary>
+    /// Players per match. 2 = one per team (test setup). For solo tests start the game with
+    /// "-players 1". Later this becomes a lobby setting.
+    /// </summary>
+    public static int PlayersPerMatch
+    {
+        get
+        {
+            if (playersPerMatch <= 0)
+            {
+                string value = GetCommandLineValue("-players");
+                playersPerMatch = int.TryParse(value, out int parsed) && parsed >= 1 ? parsed : DefaultPlayersPerMatch;
+            }
+
+            return playersPerMatch;
+        }
+    }
+
+    private const float QuickJoinTimeoutSeconds = 5f;
+
+    private static MatchmakingFlow instance;
+
+    private MatchmakingState state = MatchmakingState.Idle;
+    private string message = string.Empty;
+    private ISession session;
+    private bool cancelRequested;
+    private bool leaving;
+
+    private NetworkManager subscribedManager;
+
+    private GUIStyle titleStyle;
+    private GUIStyle textStyle;
+    private GUIStyle buttonStyle;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void Bootstrap()
+    {
+        if (instance != null || Application.isBatchMode)
+            return;
+
+        GameObject host = new GameObject("MatchmakingFlow");
+        DontDestroyOnLoad(host);
+        host.AddComponent<MatchmakingFlow>();
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        instance = null;
+        playersPerMatch = 0;
+    }
+
+    private void Awake()
+    {
+        if (instance != null && instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        instance = this;
+        SceneManager.sceneLoaded += HandleSceneLoaded;
+    }
+
+    private void OnDestroy()
+    {
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+
+        if (instance == this)
+            instance = null;
+    }
+
+    private static bool InLobbyScene => SceneManager.GetActiveScene().name == LobbySceneName;
+
+    // ------------------------------------------------------------------ search
+
+    private async void StartSearch()
+    {
+        if (state != MatchmakingState.Idle && state != MatchmakingState.Error)
+            return;
+
+        cancelRequested = false;
+
+        try
+        {
+            state = MatchmakingState.Connecting;
+            message = "Connecting to Unity services...";
+            await EnsureSignedIn();
+
+            if (cancelRequested)
+            {
+                ResetToIdle();
+                return;
+            }
+
+            PrepareNetworkManager();
+
+            state = MatchmakingState.Searching;
+            message = "Searching for a match...";
+
+            QuickJoinOptions quickJoinOptions = new QuickJoinOptions
+            {
+                Filters = new List<FilterOption>
+                {
+                    new FilterOption(FilterField.AvailableSlots, "1", FilterOperation.GreaterOrEqual)
+                },
+                Timeout = TimeSpan.FromSeconds(QuickJoinTimeoutSeconds),
+                CreateSession = true // nobody found: create one and become the host
+            };
+
+            SessionOptions sessionOptions = new SessionOptions
+            {
+                MaxPlayers = PlayersPerMatch,
+                Type = "Session"
+            }.WithRelayNetwork();
+
+            ISession joined = await MultiplayerService.Instance.MatchmakeSessionAsync(quickJoinOptions, sessionOptions);
+
+            if (cancelRequested)
+            {
+                await LeaveSessionAsync(joined);
+                ResetToIdle();
+                return;
+            }
+
+            session = joined;
+            state = MatchmakingState.WaitingForPlayers;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            state = MatchmakingState.Error;
+            message = "Could not find a match: " + exception.Message
+                + "\nCheck that the project is linked to a Unity project (Project Settings > Services) and that Lobby and Relay are enabled.";
+            ShutdownNetwork();
+        }
+    }
+
+    private static async System.Threading.Tasks.Task EnsureSignedIn()
+    {
+        if (UnityServices.State != ServicesInitializationState.Initialized)
+        {
+            // A fresh profile per launch, so several instances on one PC are different players.
+            // Start with "-profile name" to choose the profile yourself.
+            string profile = GetCommandLineValue("-profile") ?? Guid.NewGuid().ToString("N").Substring(0, 12);
+
+            InitializationOptions options = new InitializationOptions();
+            options.SetProfile(profile);
+            await UnityServices.InitializeAsync(options);
+        }
+
+        if (!AuthenticationService.Instance.IsSignedIn)
+            await AuthenticationService.Instance.SignInAnonymouslyAsync();
+    }
+
+    private static string GetCommandLineValue(string name)
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == name)
+                return args[i + 1];
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Players are NOT spawned by Netcode while they are in the lobby. The MatchManager
+    /// spawns them (at their team spawn) once the game scene is loaded.
+    /// </summary>
+    private void PrepareNetworkManager()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null)
+            throw new InvalidOperationException("There is no NetworkManager in the Lobby scene. Run Tools > PROJECT OVERDRIVE > Build Lobby Scene.");
+
+        manager.NetworkConfig.ConnectionApproval = true;
+        manager.ConnectionApprovalCallback = (request, response) =>
+        {
+            response.Approved = true;
+            response.CreatePlayerObject = false;
+        };
+
+        if (subscribedManager != manager)
+        {
+            if (subscribedManager != null)
+                subscribedManager.OnClientStopped -= HandleClientStopped;
+
+            manager.OnClientStopped += HandleClientStopped;
+            subscribedManager = manager;
+        }
+    }
+
+    // ------------------------------------------------------------- in a session
+
+    private void Update()
+    {
+        // The cursor is locked during a match, so there is a key for leaving as well.
+        if ((state == MatchmakingState.InMatch || state == MatchmakingState.StartingMatch)
+            && !InLobbyScene
+            && Keyboard.current != null
+            && Keyboard.current.f10Key.wasPressedThisFrame)
+        {
+            CancelSearchOrLeave();
+            return;
+        }
+
+        if (state != MatchmakingState.WaitingForPlayers)
+            return;
+
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null || !manager.IsListening || !manager.IsHost)
+            return;
+
+        // Everybody is connected through the relay: lock the session and start.
+        if (manager.ConnectedClientsIds.Count >= PlayersPerMatch)
+            BeginMatch();
+    }
+
+    private async void BeginMatch()
+    {
+        state = MatchmakingState.StartingMatch;
+        message = "Starting match...";
+
+        try
+        {
+            if (session != null && session.IsHost)
+            {
+                // No more joiners once the match is about to start.
+                session.AsHost().IsLocked = true;
+                await session.AsHost().SavePropertiesAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            // Not fatal: the session is full anyway.
+            Debug.LogWarning("PROJECT OVERDRIVE: could not lock the session: " + exception.Message);
+        }
+
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null || !manager.IsHost)
+            return;
+
+        SceneEventProgressStatus status = manager.SceneManager.LoadScene(GameSceneName, LoadSceneMode.Single);
+        if (status != SceneEventProgressStatus.Started)
+        {
+            state = MatchmakingState.Error;
+            message = "Could not load the game scene (" + status + "). Is '" + GameSceneName + "' in the Build Settings?";
+        }
+    }
+
+    private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (scene.name == LobbySceneName)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        else if (scene.name == GameSceneName && session != null)
+        {
+            state = MatchmakingState.InMatch;
+            message = string.Empty;
+        }
+    }
+
+    // --------------------------------------------------------- leaving / ending
+
+    private async void CancelSearchOrLeave()
+    {
+        if (leaving)
+            return;
+
+        if (state == MatchmakingState.Connecting || state == MatchmakingState.Searching)
+        {
+            // The pending request finishes first and then leaves again (see StartSearch).
+            cancelRequested = true;
+            message = "Cancelling...";
+            return;
+        }
+
+        leaving = true;
+        message = "Leaving...";
+
+        try
+        {
+            await LeaveSessionAsync(session);
+        }
+        finally
+        {
+            session = null;
+            leaving = false;
+        }
+
+        ShutdownNetwork();
+
+        // The network shutdown triggers HandleClientStopped, which returns to the lobby.
+        // If nothing was running, make sure the state is clean anyway.
+        if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            ReturnToLobby();
+    }
+
+    private static async System.Threading.Tasks.Task LeaveSessionAsync(ISession target)
+    {
+        if (target == null)
+            return;
+
+        try
+        {
+            if (target.IsHost)
+                await target.AsHost().DeleteAsync(); // ends the session for everybody
+            else
+                await target.LeaveAsync();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE: leaving the session failed: " + exception.Message);
+        }
+    }
+
+    private static void ShutdownNetwork()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager != null && manager.IsListening)
+            manager.Shutdown();
+    }
+
+    /// <summary>Local network stopped: we left, the host left, or the connection was lost.</summary>
+    private void HandleClientStopped(bool wasHost)
+    {
+        session = null;
+        ReturnToLobby();
+    }
+
+    private void ReturnToLobby()
+    {
+        StopAllCoroutines();
+        StartCoroutine(ReturnToLobbyRoutine());
+    }
+
+    private IEnumerator ReturnToLobbyRoutine()
+    {
+        yield return null;
+
+        // The persistent NetworkManager is replaced by the fresh one of the Lobby scene.
+        NetworkManager old = NetworkManager.Singleton;
+        if (old != null && !InLobbyScene)
+        {
+            if (old.IsListening)
+                old.Shutdown();
+
+            subscribedManager = null;
+            Destroy(old.gameObject);
+            yield return null;
+        }
+
+        // Keep an error message visible; everything else starts clean.
+        if (state != MatchmakingState.Error)
+        {
+            state = MatchmakingState.Idle;
+            message = string.Empty;
+        }
+
+        cancelRequested = false;
+
+        if (!InLobbyScene)
+            SceneManager.LoadScene(LobbySceneName);
+    }
+
+    private void ResetToIdle()
+    {
+        state = MatchmakingState.Idle;
+        message = string.Empty;
+        cancelRequested = false;
+    }
+
+    // ---------------------------------------------------------------------- UI
+
+    private void EnsureStyles()
+    {
+        if (titleStyle != null)
+            return;
+
+        titleStyle = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 44,
+            fontStyle = FontStyle.Bold
+        };
+
+        textStyle = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 18,
+            wordWrap = true
+        };
+
+        buttonStyle = new GUIStyle(GUI.skin.button)
+        {
+            fontSize = 22,
+            fontStyle = FontStyle.Bold
+        };
+    }
+
+    private void OnGUI()
+    {
+        EnsureStyles();
+
+        if (InLobbyScene)
+            DrawLobby();
+        else if (state == MatchmakingState.InMatch || state == MatchmakingState.StartingMatch)
+            DrawLeaveButton();
+    }
+
+    private void DrawLobby()
+    {
+        float centerX = Screen.width * 0.5f;
+        float top = Screen.height * 0.22f;
+
+        GUI.Label(new Rect(0f, top, Screen.width, 60f), "PROJECT OVERDRIVE", titleStyle);
+
+        bool busy = state == MatchmakingState.Connecting
+            || state == MatchmakingState.Searching
+            || state == MatchmakingState.WaitingForPlayers
+            || state == MatchmakingState.StartingMatch;
+
+        Rect buttonRect = new Rect(centerX - 130f, top + 110f, 260f, 56f);
+
+        if (!busy)
+        {
+            if (GUI.Button(buttonRect, "FIND MATCH", buttonStyle))
+                StartSearch();
+        }
+        else if (state != MatchmakingState.StartingMatch)
+        {
+            if (GUI.Button(buttonRect, "CANCEL", buttonStyle))
+                CancelSearchOrLeave();
+        }
+
+        string status = message;
+        if (state == MatchmakingState.WaitingForPlayers && session != null)
+        {
+            status = "Match found. Waiting for players  " + session.PlayerCount + " / " + PlayersPerMatch
+                + (session.IsHost ? "\nYou are the host." : string.Empty);
+        }
+
+        if (!string.IsNullOrEmpty(status))
+            GUI.Label(new Rect(centerX - 300f, top + 185f, 600f, 110f), status, textStyle);
+    }
+
+    private void DrawLeaveButton()
+    {
+        if (GUI.Button(new Rect(Screen.width - 180f, Screen.height - 56f, 160f, 36f), "LEAVE MATCH  [F10]"))
+            CancelSearchOrLeave();
+    }
+}
