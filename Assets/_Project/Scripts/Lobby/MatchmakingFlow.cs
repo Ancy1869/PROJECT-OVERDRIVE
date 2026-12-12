@@ -306,6 +306,34 @@ public sealed class MatchmakingFlow : MonoBehaviour
         {
             state = MatchmakingState.InMatch;
             message = string.Empty;
+            RemoveDuplicateNetworkManagers(scene);
+        }
+    }
+
+    /// <summary>
+    /// The game scene has its own NetworkManager (for starting it directly in the editor).
+    /// During a lobby session the persistent lobby NetworkManager is the real one, so the
+    /// scene's copy and its development UI are removed to avoid two managers fighting.
+    /// </summary>
+    private static void RemoveDuplicateNetworkManagers(Scene scene)
+    {
+        NetworkManager active = NetworkManager.Singleton;
+        if (active == null)
+            return;
+
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (NetworkManager duplicate in root.GetComponentsInChildren<NetworkManager>(true))
+            {
+                if (duplicate == active)
+                    continue;
+
+                Debug.Log("PROJECT OVERDRIVE [Lobby]: removing duplicate NetworkManager '" + duplicate.name + "' from the game scene.");
+                Destroy(duplicate.gameObject);
+            }
+
+            foreach (NetworkSessionUI sessionUi in root.GetComponentsInChildren<NetworkSessionUI>(true))
+                Destroy(sessionUi);
         }
     }
 

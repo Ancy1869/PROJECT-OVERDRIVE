@@ -90,6 +90,7 @@ public sealed class MatchManager : NetworkBehaviour
     private GUIStyle statusStyle;
     private GUIStyle bannerStyle;
     private GUIStyle smallLeftStyle;
+    private string lastSpawnIssue;
 
     // ------------------------------------------------------------ static helpers
 
@@ -737,6 +738,7 @@ public sealed class MatchManager : NetworkBehaviour
         }
         catch (System.Exception exception)
         {
+            lastSpawnIssue = "spawn failed: " + exception.Message;
             Debug.LogError("PROJECT OVERDRIVE [Match]: spawning client " + clientId + " failed: " + exception);
         }
 
@@ -748,6 +750,20 @@ public sealed class MatchManager : NetworkBehaviour
         GameObject playerPrefab = NetworkManager.NetworkConfig.PlayerPrefab;
         if (playerPrefab == null)
         {
+            // Fallback: use a registered network prefab that looks like the player.
+            foreach (NetworkPrefab entry in NetworkManager.NetworkConfig.Prefabs.Prefabs)
+            {
+                if (entry.Prefab != null && entry.Prefab.GetComponent<NetworkPlayerHealth>() != null)
+                {
+                    playerPrefab = entry.Prefab;
+                    break;
+                }
+            }
+        }
+
+        if (playerPrefab == null)
+        {
+            lastSpawnIssue = "NO PLAYER PREFAB in NetworkManager (rebuild Lobby scene)";
             Debug.LogError("PROJECT OVERDRIVE [Match]: Player Prefab is not assigned in the NetworkManager (Lobby scene!). "
                 + "Run Tools > PROJECT OVERDRIVE > Rebuild Test Setup, then Build Lobby Scene.");
             return;
@@ -917,7 +933,9 @@ public sealed class MatchManager : NetworkBehaviour
                 + "  id " + NetworkManager.LocalClientId
                 + "  players " + (IsServer ? NetworkManager.ConnectedClientsIds.Count.ToString() : "?")
                 + "  player object: " + (debugPlayer != null ? "yes" : "NO")
-                + "  phase " + phase.Value + "</color>",
+                + "  phase " + phase.Value
+                + (string.IsNullOrEmpty(lastSpawnIssue) ? string.Empty : "  <color=#ff6040>" + lastSpawnIssue + "</color>")
+                + "</color>",
             smallLeftStyle);
 
         if (localTeam >= 0)
