@@ -89,6 +89,7 @@ public sealed class MatchManager : NetworkBehaviour
     private GUIStyle scoreStyle;
     private GUIStyle statusStyle;
     private GUIStyle bannerStyle;
+    private GUIStyle smallLeftStyle;
 
     // ------------------------------------------------------------ static helpers
 
@@ -150,6 +151,12 @@ public sealed class MatchManager : NetworkBehaviour
         NetworkManager.OnClientConnectedCallback += HandleClientConnected;
         NetworkManager.OnClientDisconnectCallback += HandleClientDisconnected;
 
+        Debug.Log("PROJECT OVERDRIVE [Match]: MatchManager spawned on server. Connected clients: "
+            + NetworkManager.ConnectedClientsIds.Count
+            + ", player prefab: " + (NetworkManager.NetworkConfig.PlayerPrefab != null
+                ? NetworkManager.NetworkConfig.PlayerPrefab.name
+                : "NONE"));
+
         foreach (ulong clientId in new List<ulong>(NetworkManager.ConnectedClientsIds))
             HandleClientConnected(clientId);
     }
@@ -184,6 +191,8 @@ public sealed class MatchManager : NetworkBehaviour
             return;
 
         double now = NetworkManager.ServerTime.Time;
+
+        ServerEnsurePlayersSpawned();
 
         if (phase.Value != MatchPhase.Waiting && !TeamsPopulated())
         {
@@ -233,6 +242,53 @@ public sealed class MatchManager : NetworkBehaviour
         // Joining during a live round: treat like a first death (base respawn time).
         float delay = phase.Value == MatchPhase.Live ? baseRespawnSeconds : 0.2f;
         QueueSpawn(clientId, delay);
+    }
+
+    private float nextSpawnWatchdog;
+    private readonly List<ulong> watchdogBuffer = new List<ulong>();
+
+    /// <summary>
+    /// Safety net: every connected player that has a team but neither a player object nor a
+    /// pending spawn (for example because an earlier spawn failed) gets spawned again.
+    /// </summary>
+    private void ServerEnsurePlayersSpawned()
+    {
+        if (Time.time < nextSpawnWatchdog)
+            return;
+
+        nextSpawnWatchdog = Time.time + 1f;
+
+        MatchPhase current = phase.Value;
+        if (current != MatchPhase.Waiting && current != MatchPhase.Countdown && current != MatchPhase.Live)
+            return;
+
+        watchdogBuffer.Clear();
+        foreach (ulong clientId in NetworkManager.ConnectedClientsIds)
+            watchdogBuffer.Add(clientId);
+
+        foreach (ulong clientId in watchdogBuffer)
+        {
+            if (!teamByClient.ContainsKey(clientId))
+            {
+                Debug.LogWarning("PROJECT OVERDRIVE [Match]: client " + clientId + " had no team. Assigning one.");
+                HandleClientConnected(clientId);
+                continue;
+            }
+
+            if (pendingSpawns.ContainsKey(clientId))
+                continue;
+
+            if (!NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client))
+                continue;
+
+            NetworkObject playerObject = client.PlayerObject;
+            if (playerObject != null && playerObject.IsSpawned)
+                continue;
+
+            // Dead players wait for their respawn through a pending spawn, so this one is stuck.
+            Debug.LogWarning("PROJECT OVERDRIVE [Match]: client " + clientId + " has no player object and no pending spawn. Respawning.");
+            QueueSpawn(clientId, 0.05f);
+        }
     }
 
     private void HandleClientDisconnected(ulong clientId)
@@ -653,7 +709,10 @@ public sealed class MatchManager : NetworkBehaviour
             yield return new WaitForSeconds(delay);
 
         if (!CanSpawnNow(clientId))
+        {
+            pendingSpawns.Remove(clientId);
             yield break;
+        }
 
         // Remove a still-existing player object (initial auto-spawn or round restart).
         if (NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client))
@@ -667,9 +726,20 @@ public sealed class MatchManager : NetworkBehaviour
         }
 
         if (!CanSpawnNow(clientId))
+        {
+            pendingSpawns.Remove(clientId);
             yield break;
+        }
 
-        SpawnPlayer(clientId);
+        try
+        {
+            SpawnPlayer(clientId);
+        }
+        catch (System.Exception exception)
+        {
+            Debug.LogError("PROJECT OVERDRIVE [Match]: spawning client " + clientId + " failed: " + exception);
+        }
+
         pendingSpawns.Remove(clientId);
     }
 
@@ -678,11 +748,15 @@ public sealed class MatchManager : NetworkBehaviour
         GameObject playerPrefab = NetworkManager.NetworkConfig.PlayerPrefab;
         if (playerPrefab == null)
         {
-            Debug.LogError("PROJECT OVERDRIVE: Player Prefab is not assigned in NetworkManager.");
+            Debug.LogError("PROJECT OVERDRIVE [Match]: Player Prefab is not assigned in the NetworkManager (Lobby scene!). "
+                + "Run Tools > PROJECT OVERDRIVE > Rebuild Test Setup, then Build Lobby Scene.");
             return;
         }
 
-        int team = teamByClient[clientId];
+        if (!teamByClient.TryGetValue(clientId, out int team))
+            return;
+
+        Debug.Log("PROJECT OVERDRIVE [Match]: spawning player for client " + clientId + " (team " + team + ", phase " + phase.Value + ")");
         PickSpawn(team, out Vector3 position, out Quaternion rotation);
 
         GameObject instance = Instantiate(playerPrefab, position, rotation);
@@ -771,6 +845,13 @@ public sealed class MatchManager : NetworkBehaviour
             richText = true
         };
 
+        smallLeftStyle = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleLeft,
+            fontSize = 12,
+            richText = true
+        };
+
         bannerStyle = new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
@@ -825,6 +906,19 @@ public sealed class MatchManager : NetworkBehaviour
         }
 
         GUI.Label(new Rect(centerX - 200f, 52f, 400f, 24f), status, statusStyle);
+
+        // Small connection diagnostics (bottom left) for lobby / relay testing.
+        NetworkObject debugPlayer = NetworkManager.SpawnManager != null
+            ? NetworkManager.SpawnManager.GetLocalPlayerObject()
+            : null;
+        GUI.Label(
+            new Rect(10f, Screen.height - 24f, 700f, 20f),
+            "<color=#808080>" + (IsServer ? "HOST" : "CLIENT")
+                + "  id " + NetworkManager.LocalClientId
+                + "  players " + (IsServer ? NetworkManager.ConnectedClientsIds.Count.ToString() : "?")
+                + "  player object: " + (debugPlayer != null ? "yes" : "NO")
+                + "  phase " + phase.Value + "</color>",
+            smallLeftStyle);
 
         if (localTeam >= 0)
         {
