@@ -76,6 +76,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
     private GUIStyle titleStyle;
     private GUIStyle textStyle;
     private GUIStyle buttonStyle;
+    private GUIStyle debugStyle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -241,6 +242,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
     private void Update()
     {
+        TrackSceneEvents();
+        RefreshDebugCounters();
+
         // The cursor is locked during a match, so there is a key for leaving as well.
         if ((state == MatchmakingState.InMatch || state == MatchmakingState.StartingMatch)
             && !InLobbyScene
@@ -335,6 +339,80 @@ public sealed class MatchmakingFlow : MonoBehaviour
             foreach (NetworkSessionUI sessionUi in root.GetComponentsInChildren<NetworkSessionUI>(true))
                 Destroy(sessionUi);
         }
+    }
+
+    // ------------------------------------------------------------- diagnostics
+
+    private NetworkSceneManager trackedSceneManager;
+    private readonly List<string> debugLines = new List<string>();
+    private float nextDebugRefresh;
+    private int debugNetworkManagerCount;
+    private int debugSpawnedCount;
+
+    private void AddDebugLine(string line)
+    {
+        Debug.Log("PROJECT OVERDRIVE [Lobby]: " + line);
+        debugLines.Add(line);
+        if (debugLines.Count > 8)
+            debugLines.RemoveAt(0);
+    }
+
+    private void TrackSceneEvents()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        NetworkSceneManager current = manager != null && manager.IsListening ? manager.SceneManager : null;
+        if (current == trackedSceneManager)
+            return;
+
+        if (trackedSceneManager != null)
+            trackedSceneManager.OnSceneEvent -= HandleSceneEvent;
+
+        trackedSceneManager = current;
+        if (trackedSceneManager != null)
+            trackedSceneManager.OnSceneEvent += HandleSceneEvent;
+    }
+
+    private void HandleSceneEvent(SceneEvent sceneEvent)
+    {
+        AddDebugLine("scene event " + sceneEvent.SceneEventType + "  " + sceneEvent.SceneName + "  client " + sceneEvent.ClientId);
+    }
+
+    private void RefreshDebugCounters()
+    {
+        if (Time.unscaledTime < nextDebugRefresh)
+            return;
+
+        nextDebugRefresh = Time.unscaledTime + 0.5f;
+        debugNetworkManagerCount = FindObjectsByType<NetworkManager>(FindObjectsSortMode.None).Length;
+
+        NetworkManager manager = NetworkManager.Singleton;
+        debugSpawnedCount = manager != null && manager.IsListening && manager.SpawnManager != null
+            ? manager.SpawnManager.SpawnedObjects.Count
+            : 0;
+    }
+
+    private void DrawDebugPanel()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        string role = manager == null ? "no NetworkManager"
+            : !manager.IsListening ? "not listening"
+            : manager.IsHost ? "HOST"
+            : manager.IsServer ? "SERVER"
+            : "CLIENT";
+
+        bool hasPlayer = manager != null && manager.IsListening && manager.SpawnManager != null
+            && manager.SpawnManager.GetLocalPlayerObject() != null;
+
+        string text = "NET DEBUG  scene " + SceneManager.GetActiveScene().name
+            + "  |  " + role
+            + "  |  clients " + (manager != null && manager.IsServer ? manager.ConnectedClientsIds.Count.ToString() : "?")
+            + "  |  spawned objects " + debugSpawnedCount
+            + "  |  MatchManager " + (MatchManager.Instance != null ? "yes" : "NO")
+            + "  |  NetworkManagers in scenes " + debugNetworkManagerCount
+            + "  |  local player " + (hasPlayer ? "yes" : "NO")
+            + "\n" + string.Join("\n", debugLines);
+
+        GUI.Label(new Rect(10f, Screen.height - 190f, 900f, 170f), text, debugStyle);
     }
 
     // --------------------------------------------------------- leaving / ending
@@ -468,6 +546,14 @@ public sealed class MatchmakingFlow : MonoBehaviour
             wordWrap = true
         };
 
+        debugStyle = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.LowerLeft,
+            fontSize = 12,
+            wordWrap = true,
+            normal = { textColor = new Color(0.75f, 0.75f, 0.75f) }
+        };
+
         buttonStyle = new GUIStyle(GUI.skin.button)
         {
             fontSize = 22,
@@ -483,6 +569,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
             DrawLobby();
         else if (state == MatchmakingState.InMatch || state == MatchmakingState.StartingMatch)
             DrawLeaveButton();
+
+        if (!InLobbyScene)
+            DrawDebugPanel();
     }
 
     private void DrawLobby()
