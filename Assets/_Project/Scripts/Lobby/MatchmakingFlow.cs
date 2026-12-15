@@ -306,11 +306,15 @@ public sealed class MatchmakingFlow : MonoBehaviour
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }
-        else if (scene.name == GameSceneName && session != null)
+        else if (scene.name == GameSceneName)
         {
-            state = MatchmakingState.InMatch;
-            message = string.Empty;
             RemoveDuplicateNetworkManagers(scene);
+
+            if (session != null)
+            {
+                state = MatchmakingState.InMatch;
+                message = string.Empty;
+            }
         }
     }
 

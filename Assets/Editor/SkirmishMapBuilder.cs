@@ -187,6 +187,13 @@ public static class SkirmishMapBuilder
         manager.NetworkConfig.PlayerPrefab = playerPrefab;
 
         new GameObject("NetworkUI").AddComponent<NetworkSessionUI>();
+
+        // Inactive on purpose: the game is entered from the Lobby scene, whose persistent
+        // NetworkManager is the real one. A second active NetworkManager in this scene
+        // stops the scene objects (MatchManager etc.) from being spawned.
+        // Enable both objects only to test this scene directly without the lobby.
+        managerObject.SetActive(false);
+        GameObject.Find("NetworkUI").SetActive(false);
     }
 
     // ------------------------------------------------------------------ helpers
