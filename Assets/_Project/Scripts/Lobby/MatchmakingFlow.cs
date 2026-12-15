@@ -106,11 +106,13 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         instance = this;
         SceneManager.sceneLoaded += HandleSceneLoaded;
+        Application.logMessageReceived += HandleLogMessage;
     }
 
     private void OnDestroy()
     {
         SceneManager.sceneLoaded -= HandleSceneLoaded;
+        Application.logMessageReceived -= HandleLogMessage;
 
         if (instance == this)
             instance = null;
@@ -381,6 +383,30 @@ public sealed class MatchmakingFlow : MonoBehaviour
         AddDebugLine("scene event " + sceneEvent.SceneEventType + "  " + sceneEvent.SceneName + "  client " + sceneEvent.ClientId);
     }
 
+    private readonly List<string> debugErrors = new List<string>();
+    private int debugSceneObjects;
+    private int debugSceneObjectsSpawned;
+
+    private void HandleLogMessage(string condition, string stackTrace, LogType type)
+    {
+        if (type == LogType.Log)
+            return;
+
+        if (condition.StartsWith("PROJECT OVERDRIVE [Lobby]"))
+            return;
+
+        string line = type + ": " + condition.Replace('\n', ' ');
+        if (line.Length > 170)
+            line = line.Substring(0, 170) + "...";
+
+        if (debugErrors.Count > 0 && debugErrors[debugErrors.Count - 1] == line)
+            return;
+
+        debugErrors.Add(line);
+        if (debugErrors.Count > 5)
+            debugErrors.RemoveAt(0);
+    }
+
     private void RefreshDebugCounters()
     {
         if (Time.unscaledTime < nextDebugRefresh)
@@ -388,6 +414,15 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         nextDebugRefresh = Time.unscaledTime + 0.5f;
         debugNetworkManagerCount = FindObjectsByType<NetworkManager>(FindObjectsSortMode.None).Length;
+
+        NetworkObject[] sceneObjects = FindObjectsByType<NetworkObject>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        debugSceneObjects = sceneObjects.Length;
+        debugSceneObjectsSpawned = 0;
+        foreach (NetworkObject networkObject in sceneObjects)
+        {
+            if (networkObject.IsSpawned)
+                debugSceneObjectsSpawned++;
+        }
 
         NetworkManager manager = NetworkManager.Singleton;
         debugSpawnedCount = manager != null && manager.IsListening && manager.SpawnManager != null
@@ -411,12 +446,16 @@ public sealed class MatchmakingFlow : MonoBehaviour
             + "  |  " + role
             + "  |  clients " + (manager != null && manager.IsServer ? manager.ConnectedClientsIds.Count.ToString() : "?")
             + "  |  spawned objects " + debugSpawnedCount
+            + "  |  NetworkObjects in scene " + debugSceneObjects + " (spawned " + debugSceneObjectsSpawned + ")"
             + "  |  MatchManager " + (MatchManager.Instance != null ? "yes" : "NO")
             + "  |  NetworkManagers in scenes " + debugNetworkManagerCount
             + "  |  local player " + (hasPlayer ? "yes" : "NO")
             + "\n" + string.Join("\n", debugLines);
 
-        GUI.Label(new Rect(10f, Screen.height - 190f, 900f, 170f), text, debugStyle);
+        if (debugErrors.Count > 0)
+            text += "\n<color=#ff6040>" + string.Join("\n", debugErrors) + "</color>";
+
+        GUI.Label(new Rect(10f, Screen.height - 330f, Screen.width - 20f, 320f), text, debugStyle);
     }
 
     // --------------------------------------------------------- leaving / ending
@@ -555,6 +594,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
             alignment = TextAnchor.LowerLeft,
             fontSize = 12,
             wordWrap = true,
+            richText = true,
             normal = { textColor = new Color(0.75f, 0.75f, 0.75f) }
         };
 
