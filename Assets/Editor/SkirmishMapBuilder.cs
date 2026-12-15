@@ -83,6 +83,11 @@ public static class SkirmishMapBuilder
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
+
+        // The NetworkObjects only get their hash / in-scene flag once the scene is saved AND listed
+        // in the Build Settings, so reopen it now and save it again (see NetworkSceneFixer).
+        NetworkSceneFixer.ReopenRefreshAndSave(ScenePath);
+
         EditorUtility.DisplayDialog(
             "PROJECT OVERDRIVE",
             "Skirmish test map created: " + ScenePath +
