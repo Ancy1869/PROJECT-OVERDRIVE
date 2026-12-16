@@ -5,20 +5,38 @@ public enum WeaponSound
 {
     Rifle = 0,
     Smg = 1,
-    Cannon = 2
+    Cannon = 2,
+    Shotgun = 3,
+    Sniper = 4
 }
 
 /// <summary>Weapon values of a hero. Used by NetworkHitscanWeapon.</summary>
 public readonly struct WeaponStats
 {
     public readonly string Name;
-    public readonly int Damage;
+    public readonly int Damage;            // per pellet
     public readonly float ShotsPerSecond;
     public readonly float Range;
     public readonly bool Automatic;
     public readonly WeaponSound Sound;
+    public readonly int MagazineSize;
+    public readonly int ReserveAmmo;       // bullets on top of the full magazine
+    public readonly float ReloadSeconds;
+    public readonly int Pellets;           // 1 = normal weapon, more = shotgun
+    public readonly float SpreadDegrees;   // cone half angle for pellets
 
-    public WeaponStats(string name, int damage, float shotsPerSecond, float range, bool automatic, WeaponSound sound)
+    public WeaponStats(
+        string name,
+        int damage,
+        float shotsPerSecond,
+        float range,
+        bool automatic,
+        WeaponSound sound,
+        int magazineSize,
+        int reserveAmmo,
+        float reloadSeconds,
+        int pellets = 1,
+        float spreadDegrees = 0f)
     {
         Name = name;
         Damage = damage;
@@ -26,6 +44,11 @@ public readonly struct WeaponStats
         Range = range;
         Automatic = automatic;
         Sound = sound;
+        MagazineSize = magazineSize;
+        ReserveAmmo = reserveAmmo;
+        ReloadSeconds = reloadSeconds;
+        Pellets = pellets;
+        SpreadDegrees = spreadDegrees;
     }
 }
 
@@ -83,21 +106,21 @@ public static class HeroCatalog
         new HeroDefinition(
             "VANGUARD", "ALL-ROUNDER",
             100, 1.0f,
-            new WeaponStats("RIFLE", 25, 4f, 100f, false, WeaponSound.Rifle),
+            new WeaponStats("RIFLE", 25, 4f, 100f, false, WeaponSound.Rifle, 12, 36, 1.8f),
             new AbilityDefinition[] { new DashAbility(), new HealAbility(), new AdrenalineAbility() },
             new OverdriveUltimate()),
 
         new HeroDefinition(
             "STRIKER", "FAST / FRAGILE",
             80, 1.1f,
-            new WeaponStats("SMG", 14, 8f, 70f, true, WeaponSound.Smg),
+            new WeaponStats("SMG", 14, 8f, 70f, true, WeaponSound.Smg, 30, 90, 2.2f),
             new AbilityDefinition[] { new AdrenalineAbility(), new DashAbility(), new HealAbility() },
             new OverdriveUltimate()),
 
         new HeroDefinition(
             "BULWARK", "TANK / SLOW",
             130, 0.9f,
-            new WeaponStats("CANNON", 55, 1.5f, 120f, false, WeaponSound.Cannon),
+            new WeaponStats("CANNON", 55, 1.5f, 120f, false, WeaponSound.Cannon, 4, 16, 2.6f),
             new AbilityDefinition[] { new HealAbility(), new AdrenalineAbility(), new DashAbility() },
             new OverdriveUltimate())
     };
