@@ -5,7 +5,9 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// On the player prefab. The owner presses Q / E / C (abilities) or X (ultimate);
 /// the server checks charges through the LoadoutManager and applies the effect.
-/// All effect state (dash, speed and damage boosts) lives on the server only.
+/// Movement effects (dash, speed boost) are executed by the OWNING client, because movement is
+/// owner-authoritative: the server only decides THAT it happens and tells the owner.
+/// The damage boost stays on the server (damage is calculated there).
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
 public sealed class PlayerAbilities : NetworkBehaviour
@@ -13,14 +15,17 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private float nextLocalUseTime;
     private float nextServerUseTime;
 
-    // ---- server-side effect state
+    // ---- owner-side movement effect state
     private float dashSpeed;
     private float dashTimeLeft;
     private float speedBoostMultiplier = 1f;
     private float speedBoostUntil;
+
+    // ---- server-side damage effect state
     private float damageBoostMultiplier = 1f;
     private float damageBoostUntil;
 
+    /// <summary>Owner side: current speed boost (1 = none).</summary>
     public float SpeedMultiplier => Time.time < speedBoostUntil ? speedBoostMultiplier : 1f;
     public float DamageMultiplier => Time.time < damageBoostUntil ? damageBoostMultiplier : 1f;
 
@@ -98,6 +103,12 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (!IsServer)
             return;
 
+        DashRpc(speed, duration);
+    }
+
+    [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
+    private void DashRpc(float speed, float duration)
+    {
         dashSpeed = speed;
         dashTimeLeft = duration;
     }
@@ -117,6 +128,12 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (!IsServer)
             return;
 
+        SpeedBoostRpc(multiplier, seconds);
+    }
+
+    [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
+    private void SpeedBoostRpc(float multiplier, float seconds)
+    {
         // A running stronger boost is not weakened by a new weaker one.
         if (Time.time >= speedBoostUntil || multiplier >= speedBoostMultiplier)
             speedBoostMultiplier = multiplier;
@@ -136,18 +153,17 @@ public sealed class PlayerAbilities : NetworkBehaviour
     }
 
     /// <summary>
-    /// Server only. Extra velocity (dash) that the movement controller adds on top of
-    /// normal movement for this frame.
+    /// Owner only. Extra velocity (dash) that the movement controller adds on top of
+    /// normal movement for this frame. The dash goes where the player looks (flat).
     /// </summary>
-    public Vector3 ServerConsumeExternalMotion(float deltaTime)
+    public Vector3 ConsumeDashMotion(float deltaTime, Vector3 lookDirection)
     {
         if (dashTimeLeft <= 0f)
             return Vector3.zero;
 
         dashTimeLeft -= deltaTime;
 
-        Vector3 forward = transform.forward;
-        forward.y = 0f;
-        return forward.normalized * dashSpeed;
+        lookDirection.y = 0f;
+        return lookDirection.sqrMagnitude < 0.0001f ? Vector3.zero : lookDirection.normalized * dashSpeed;
     }
 }

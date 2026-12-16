@@ -4,7 +4,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Server-simulated first-person movement for an NGO player object.
+/// First-person movement for an NGO player object.
+///
+/// Movement is OWNER-AUTHORITATIVE: the owning client moves its own CharacterController
+/// immediately (no round trip, so jumping and strafing feel instant) and the NetworkTransform
+/// (AuthorityMode = Owner) replicates the result to the server and the other players.
+/// Everything that matters for fairness (damage, health, abilities, economy, match flow) stays
+/// server-authoritative. Cheat protection for movement (speed checks) can be added later.
 /// Add this component to the Player prefab alongside NetworkObject and NetworkTransform.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
@@ -33,8 +39,10 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private AudioListener[] otherAudioListeners;
     private bool[] otherAudioListenerWasEnabled;
 
-    private Vector2 receivedMoveInput;
-    private float receivedYaw;
+    private NetworkPlayerHealth health;
+    private PlayerAbilities abilities;
+
+    private Vector2 moveInput;
     private bool jumpRequested;
     private float jumpBufferTimer;
     private float lastGroundedTime = -100f;
@@ -52,12 +60,14 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         characterController.stepOffset = 0.3f;
         characterController.slopeLimit = 45f;
         characterController.minMoveDistance = 0f;
+
+        health = GetComponent<NetworkPlayerHealth>();
+        abilities = GetComponent<PlayerAbilities>();
     }
 
     public override void OnNetworkSpawn()
     {
-        receivedYaw = transform.eulerAngles.y;
-        localYaw = receivedYaw;
+        localYaw = transform.eulerAngles.y;
 
         if (IsOwner)
         {
@@ -79,23 +89,21 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private void Update()
     {
-        if (!IsSpawned)
+        if (!IsSpawned || !IsOwner)
             return;
 
-        if (IsOwner)
-            ReadLocalInput();
+        ReadLocalInput();
 
-        // The server is the only machine that moves the CharacterController.
-        // NetworkTransform then replicates the resulting position and rotation.
-        if (IsServer)
-            SimulateMovement(Time.deltaTime);
-
-        if (IsOwner)
-            UpdateLocalCamera();
+        // The owner moves its own character right away. NetworkTransform (owner authority)
+        // replicates the position and rotation to the server and to everybody else.
+        SimulateMovement(Time.deltaTime);
+        UpdateLocalCamera();
     }
 
     private void ReadLocalInput()
     {
+        moveInput = Vector2.zero;
+
         if (Keyboard.current == null)
             return;
 
@@ -104,58 +112,26 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         else if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetCursorLocked(true);
 
-        Vector2 moveInput = Vector2.zero;
-        bool jumpPressed = false;
-
-        if (cursorLocked)
-        {
-            if (Keyboard.current.wKey.isPressed) moveInput.y += 1f;
-            if (Keyboard.current.sKey.isPressed) moveInput.y -= 1f;
-            if (Keyboard.current.dKey.isPressed) moveInput.x += 1f;
-            if (Keyboard.current.aKey.isPressed) moveInput.x -= 1f;
-
-            moveInput = Vector2.ClampMagnitude(moveInput, 1f);
-            jumpPressed = Keyboard.current.spaceKey.wasPressedThisFrame;
-
-            if (Mouse.current != null)
-            {
-                Vector2 mouseDelta = Mouse.current.delta.ReadValue();
-                localYaw += mouseDelta.x * mouseSensitivity;
-                localPitch -= mouseDelta.y * mouseSensitivity;
-                localPitch = Mathf.Clamp(localPitch, minimumPitch, maximumPitch);
-            }
-        }
-
-        if (IsServer)
-            StoreInput(moveInput, localYaw);
-        else
-            SubmitInputRpc(moveInput, localYaw);
-
-        // Send jump as a reliable one-shot event; continuous movement stays unreliable.
-        if (jumpPressed)
-        {
-            if (IsServer) QueueJump();
-            else SubmitJumpRpc();
-        }
-    }
-
-    [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]
-    private void SubmitInputRpc(Vector2 moveInput, float yaw)
-    {
-        if (!float.IsFinite(yaw))
+        if (!cursorLocked)
             return;
 
-        StoreInput(Vector2.ClampMagnitude(moveInput, 1f), yaw);
-    }
+        if (Keyboard.current.wKey.isPressed) moveInput.y += 1f;
+        if (Keyboard.current.sKey.isPressed) moveInput.y -= 1f;
+        if (Keyboard.current.dKey.isPressed) moveInput.x += 1f;
+        if (Keyboard.current.aKey.isPressed) moveInput.x -= 1f;
+        moveInput = Vector2.ClampMagnitude(moveInput, 1f);
 
-    private void StoreInput(Vector2 moveInput, float yaw)
-    {
-        receivedMoveInput = Vector2.ClampMagnitude(moveInput, 1f);
-        receivedYaw = yaw;
-    }
+        if (Keyboard.current.spaceKey.wasPressedThisFrame)
+            QueueJump();
 
-    [Rpc(SendTo.Server)]
-    private void SubmitJumpRpc() => QueueJump();
+        if (Mouse.current != null)
+        {
+            Vector2 mouseDelta = Mouse.current.delta.ReadValue();
+            localYaw += mouseDelta.x * mouseSensitivity;
+            localPitch -= mouseDelta.y * mouseSensitivity;
+            localPitch = Mathf.Clamp(localPitch, minimumPitch, maximumPitch);
+        }
+    }
 
     private void QueueJump()
     {
@@ -181,11 +157,11 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (characterController == null || !characterController.enabled)
             return;
 
-        transform.rotation = Quaternion.Euler(0f, receivedYaw, 0f);
+        transform.rotation = Quaternion.Euler(0f, localYaw, 0f);
 
         // Frozen during the round countdown (looking around stays possible).
         bool movementAllowed = MatchManager.MovementAllowed;
-        Vector2 moveInput = movementAllowed ? receivedMoveInput : Vector2.zero;
+        Vector2 input = movementAllowed ? moveInput : Vector2.zero;
 
         jumpBufferTimer = Mathf.Max(0f, jumpBufferTimer - deltaTime);
         bool grounded = IsGroundedReliable();
@@ -208,24 +184,22 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         jumpRequested = false;
         verticalVelocity += gravity * deltaTime;
 
-        Vector3 horizontal = Quaternion.Euler(0f, receivedYaw, 0f)
-            * new Vector3(moveInput.x, 0f, moveInput.y);
+        Vector3 horizontal = Quaternion.Euler(0f, localYaw, 0f)
+            * new Vector3(input.x, 0f, input.y);
 
         // Team speed buff from held capture zones (1 = no buff).
-        NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
 
         // Hero base speed (match mode only).
         if (health != null && health.HeroApplied)
             speedMultiplier *= HeroCatalog.Get(health.HeroId).SpeedMultiplier;
 
-        // Personal ability effects: speed boosts and dash.
-        PlayerAbilities abilities = GetComponent<PlayerAbilities>();
+        // Personal ability effects: speed boosts and dash (state lives on the owner).
         Vector3 dashMotion = Vector3.zero;
         if (abilities != null)
         {
             speedMultiplier *= abilities.SpeedMultiplier;
-            dashMotion = abilities.ServerConsumeExternalMotion(deltaTime);
+            dashMotion = abilities.ConsumeDashMotion(deltaTime, transform.forward);
         }
 
         Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + dashMotion + Vector3.up * verticalVelocity;

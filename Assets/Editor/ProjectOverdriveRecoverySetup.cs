@@ -73,7 +73,9 @@ public static class ProjectOverdriveRecoverySetup
         characterController.slopeLimit = 45f;
 
         player.AddComponent<NetworkObject>();
-        player.AddComponent<NetworkTransform>();
+        // Movement is owner-authoritative: the owning client moves its player immediately.
+        NetworkTransform networkTransform = player.AddComponent<NetworkTransform>();
+        networkTransform.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
         player.AddComponent<NetworkFirstPersonController>();
         player.AddComponent<NetworkPlayerHealth>();
         player.AddComponent<NetworkHitscanWeapon>();
