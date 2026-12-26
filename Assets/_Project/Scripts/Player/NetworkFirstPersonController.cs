@@ -47,6 +47,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private float jumpBufferTimer;
     private float lastGroundedTime = -100f;
     private float verticalVelocity;
+    private Vector3 impulseVelocity;
     private float localYaw;
     private float localPitch;
     private bool cursorLocked;
@@ -133,6 +134,18 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         }
     }
 
+    /// <summary>
+    /// Owner only (called through PlayerAbilities): a push such as a leap. The horizontal part
+    /// fades out over time, the vertical part replaces the current vertical speed.
+    /// </summary>
+    public void AddImpulse(Vector3 horizontalVelocity, float upVelocity)
+    {
+        horizontalVelocity.y = 0f;
+        impulseVelocity += horizontalVelocity;
+        verticalVelocity = upVelocity;
+        lastGroundedTime = -100f;
+    }
+
     private void QueueJump()
     {
         jumpRequested = true;
@@ -202,7 +215,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             dashMotion = abilities.ConsumeDashMotion(deltaTime, transform.forward);
         }
 
-        Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + dashMotion + Vector3.up * verticalVelocity;
+        impulseVelocity = Vector3.MoveTowards(impulseVelocity, Vector3.zero, 14f * deltaTime);
+
+        Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + dashMotion + impulseVelocity + Vector3.up * verticalVelocity;
         characterController.Move(velocity * deltaTime);
     }
 

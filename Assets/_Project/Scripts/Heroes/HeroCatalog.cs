@@ -61,6 +61,8 @@ public sealed class HeroDefinition
 {
     public readonly string Name;
     public readonly string Role;
+    public readonly string Description;
+    public readonly Color AccentColor;
     public readonly int MaxHealth;
     public readonly float SpeedMultiplier;
     public readonly WeaponStats Weapon;
@@ -70,6 +72,8 @@ public sealed class HeroDefinition
     public HeroDefinition(
         string name,
         string role,
+        string description,
+        Color accentColor,
         int maxHealth,
         float speedMultiplier,
         WeaponStats weapon,
@@ -78,6 +82,8 @@ public sealed class HeroDefinition
     {
         Name = name;
         Role = role;
+        Description = description;
+        AccentColor = accentColor;
         MaxHealth = maxHealth;
         SpeedMultiplier = speedMultiplier;
         Weapon = weapon;
@@ -93,9 +99,8 @@ public sealed class HeroDefinition
 }
 
 /// <summary>
-/// All selectable heroes. The three below are PLACEHOLDERS to test the pick system
-/// (different health, speed, weapon feel and ability order). Real heroes replace them later.
-/// A hero is identified by its index in this list.
+/// All selectable heroes. A hero is identified by its index in this list, so add new
+/// heroes at the END to keep existing ids stable.
 /// </summary>
 public static class HeroCatalog
 {
@@ -104,25 +109,40 @@ public static class HeroCatalog
     private static readonly HeroDefinition[] heroes =
     {
         new HeroDefinition(
-            "VANGUARD", "ALL-ROUNDER",
+            "KESTREL", "DUELIST",
+            "Fast and fragile. Wins fights with speed, jumps and an automatic carbine.",
+            new Color(0.25f, 0.85f, 1f),
+            85, 1.1f,
+            new WeaponStats("CARBINE", 20, 6f, 90f, true, WeaponSound.Smg, 25, 75, 2.0f),
+            new AbilityDefinition[] { new DashAbility(), new LeapAbility(), new AdrenalineAbility() },
+            new OverdriveUltimate()),
+
+        new HeroDefinition(
+            "GOLIATH", "TANK",
+            "Slow and tough. Brutal at close range with a shotgun, shrugs off damage.",
+            new Color(1f, 0.55f, 0.15f),
+            150, 0.85f,
+            new WeaponStats("BREACHER", 9, 1.1f, 30f, false, WeaponSound.Shotgun, 6, 24, 2.8f, 9, 4f),
+            new AbilityDefinition[] { new FortifyAbility(), new QuakeAbility(), new HealAbility() },
+            new TitanUltimate()),
+
+        new HeroDefinition(
+            "LUMEN", "SUPPORT",
+            "Keeps the team alive and moving. Reliable semi-automatic rifle.",
+            new Color(0.4f, 1f, 0.55f),
             100, 1.0f,
-            new WeaponStats("RIFLE", 25, 4f, 100f, false, WeaponSound.Rifle, 12, 36, 1.8f),
-            new AbilityDefinition[] { new DashAbility(), new HealAbility(), new AdrenalineAbility() },
-            new OverdriveUltimate()),
+            new WeaponStats("PULSE RIFLE", 24, 4.5f, 100f, false, WeaponSound.Rifle, 14, 42, 1.7f),
+            new AbilityDefinition[] { new PulseAbility(), new HasteAbility(), new DashAbility() },
+            new SanctuaryUltimate()),
 
         new HeroDefinition(
-            "STRIKER", "FAST / FRAGILE",
-            80, 1.1f,
-            new WeaponStats("SMG", 14, 8f, 70f, true, WeaponSound.Smg, 30, 90, 2.2f),
-            new AbilityDefinition[] { new AdrenalineAbility(), new DashAbility(), new HealAbility() },
-            new OverdriveUltimate()),
-
-        new HeroDefinition(
-            "BULWARK", "TANK / SLOW",
-            130, 0.9f,
-            new WeaponStats("CANNON", 55, 1.5f, 120f, false, WeaponSound.Cannon, 4, 16, 2.6f),
-            new AbilityDefinition[] { new HealAbility(), new AdrenalineAbility(), new DashAbility() },
-            new OverdriveUltimate())
+            "VANTAGE", "RECON",
+            "Finds the enemy first. Long range rifle, hits hard, reveals targets through walls.",
+            new Color(0.75f, 0.5f, 1f),
+            90, 1.0f,
+            new WeaponStats("LONGBOW", 78, 1f, 200f, false, WeaponSound.Sniper, 5, 15, 2.6f),
+            new AbilityDefinition[] { new SonarAbility(), new AdrenalineAbility(), new HealAbility() },
+            new OverwatchUltimate())
     };
 
     public static int Count => heroes.Length;

@@ -162,6 +162,11 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         if (!MatchManager.CombatAllowed)
             return false;
 
+        // Protection from abilities (e.g. FORTIFY / TITAN): reduces incoming damage.
+        PlayerAbilities abilities = GetComponent<PlayerAbilities>();
+        if (abilities != null)
+            amount = Mathf.Max(1, Mathf.RoundToInt(amount * abilities.DamageTakenMultiplier));
+
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
 
         if (currentHealth.Value <= 0)
