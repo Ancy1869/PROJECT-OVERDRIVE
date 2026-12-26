@@ -15,8 +15,9 @@ public sealed class PlayerLoadout
 /// <summary>
 /// One object with NetworkObject + LoadoutManager per scene (next to the MatchManager).
 ///
-///  - Hero: every player picks a hero (H). The pick is validated on the server and applied
-///    to the player object (health, speed, weapon, ability kit) on the next spawn.
+///  - Hero: chosen in the pre-match agent select (see MatchManager / HeroSelectScreen). The
+///    MatchManager tells this class the final pick (ServerSetHero); it is applied to the player
+///    object (health, speed, weapon, ability kit) on every spawn.
 ///  - Abilities: every player gets the hero's default charges back at the start of each round.
 ///    More charges (up to the max) can be bought with credits, while dead or during the
 ///    round countdown (and while waiting for players).
@@ -53,8 +54,6 @@ public sealed class LoadoutManager : NetworkBehaviour
     private int localUltPoints;
     private readonly int[] localCharges = new int[HeroKit.AbilityCount];
     private bool buyMenuToggled;
-    private bool heroMenuOpen;
-    private bool heroMenuAutoOpened;
 
     private GUIStyle smallStyle;
     private GUIStyle rightStyle;
@@ -133,6 +132,21 @@ public sealed class LoadoutManager : NetworkBehaviour
     public int ServerGetHeroId(ulong clientId)
     {
         return GetOrCreate(clientId).heroId;
+    }
+
+    /// <summary>
+    /// Server only: the hero a player will play as (final result of the agent select).
+    /// A different hero has a different kit, so the charges start over with its defaults.
+    /// </summary>
+    public void ServerSetHero(ulong clientId, int heroId)
+    {
+        if (!IsServer || !HeroCatalog.IsValid(heroId))
+            return;
+
+        PlayerLoadout loadout = GetOrCreate(clientId);
+        loadout.heroId = heroId;
+        ApplyDefaultCharges(loadout);
+        ServerSync(clientId);
     }
 
     /// <summary>New match: fresh credits, default charges, empty ultimate. Hero choice is kept.</summary>
@@ -248,7 +262,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         return true;
     }
 
-    // ------------------------------------------------------ buying and hero pick
+    // ---------------------------------------------------------------------- buying
 
     [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
     private void BuyAbilityRpc(int slot, RpcParams rpcParams = default)
@@ -274,37 +288,6 @@ public sealed class LoadoutManager : NetworkBehaviour
         loadout.credits -= ability.Cost;
         loadout.charges[slot]++;
         ServerSync(sender);
-    }
-
-    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
-    private void PickHeroRpc(int heroId, RpcParams rpcParams = default)
-    {
-        if (!IsServer)
-            return;
-
-        ulong sender = rpcParams.Receive.SenderClientId;
-
-        if (!HeroCatalog.IsValid(heroId))
-            return;
-
-        // Only before the match starts (waiting / countdown of round 1).
-        MatchManager match = MatchManager.Instance;
-        if (match != null && !match.IsHeroPickWindowOpen)
-            return;
-
-        PlayerLoadout loadout = GetOrCreate(sender);
-        if (loadout.heroId == heroId)
-            return;
-
-        // A different hero has a different kit: charges start over with its defaults.
-        // (Extra charges bought for the previous hero are lost. Prototype rule.)
-        loadout.heroId = heroId;
-        ApplyDefaultCharges(loadout);
-        ServerSync(sender);
-
-        // Respawn right away as the new hero.
-        if (match != null)
-            match.ServerRespawnForHeroChange(sender);
     }
 
     // ------------------------------------------------------------------- sync
@@ -340,13 +323,6 @@ public sealed class LoadoutManager : NetworkBehaviour
         localCharges[1] = charges1;
         localCharges[2] = charges2;
         localUltPoints = ultPoints;
-
-        // First data after joining: show the hero select once.
-        if (!heroMenuAutoOpened)
-        {
-            heroMenuAutoOpened = true;
-            heroMenuOpen = true;
-        }
     }
 
     // ---------------------------------------------------------- local input / UI
@@ -359,51 +335,18 @@ public sealed class LoadoutManager : NetworkBehaviour
         MatchManager match = MatchManager.Instance;
         MatchPhase phase = match != null ? match.Phase : MatchPhase.Waiting;
 
-        // The hero menu is only usable before the match starts.
-        if (!IsHeroPickWindowOpen())
-            heroMenuOpen = false;
-
-        // Back in the round: close the menus.
+        // Back in the round: close the menu.
         if (phase == MatchPhase.Live && MatchManager.LocalPlayerAlive)
-        {
             buyMenuToggled = false;
-            heroMenuOpen = false;
-        }
-        else
-        {
-            if (Keyboard.current.bKey.wasPressedThisFrame)
-            {
-                buyMenuToggled = !buyMenuToggled;
-                if (buyMenuToggled)
-                    heroMenuOpen = false;
-            }
+        else if (Keyboard.current.bKey.wasPressedThisFrame)
+            buyMenuToggled = !buyMenuToggled;
 
-            if (Keyboard.current.hKey.wasPressedThisFrame)
-            {
-                heroMenuOpen = !heroMenuOpen;
-                if (heroMenuOpen)
-                    buyMenuToggled = false;
-            }
-        }
-
-        if (IsHeroMenuVisible())
-        {
-            if (Keyboard.current.digit1Key.wasPressedThisFrame) PickHero(0);
-            if (Keyboard.current.digit2Key.wasPressedThisFrame) PickHero(1);
-            if (Keyboard.current.digit3Key.wasPressedThisFrame) PickHero(2);
-        }
-        else if (IsBuyMenuVisible())
+        if (IsBuyMenuVisible())
         {
             if (Keyboard.current.digit1Key.wasPressedThisFrame) BuyAbilityRpc(0);
             if (Keyboard.current.digit2Key.wasPressedThisFrame) BuyAbilityRpc(1);
             if (Keyboard.current.digit3Key.wasPressedThisFrame) BuyAbilityRpc(2);
         }
-    }
-
-    private void PickHero(int heroId)
-    {
-        if (HeroCatalog.IsValid(heroId))
-            PickHeroRpc(heroId);
     }
 
     /// <summary>Waiting, countdown, or dead inside a live round.</summary>
@@ -418,21 +361,9 @@ public sealed class LoadoutManager : NetworkBehaviour
             || (phase == MatchPhase.Live && dead);
     }
 
-    /// <summary>Heroes can only be picked before the match (waiting, countdown of round 1).</summary>
-    private static bool IsHeroPickWindowOpen()
-    {
-        MatchManager match = MatchManager.Instance;
-        return match == null || match.IsHeroPickWindowOpen;
-    }
-
-    private bool IsHeroMenuVisible()
-    {
-        return heroMenuOpen && IsHeroPickWindowOpen();
-    }
-
     private bool IsBuyMenuVisible()
     {
-        if (IsHeroMenuVisible() || !IsChangeWindowOpen())
+        if (!IsChangeWindowOpen())
             return false;
 
         MatchManager match = MatchManager.Instance;
@@ -489,6 +420,10 @@ public sealed class LoadoutManager : NetworkBehaviour
         if (!IsSpawned || Application.isBatchMode)
             return;
 
+        // The agent select screen covers everything, the hero is not final yet.
+        if (MatchManager.Instance != null && MatchManager.Instance.Phase == MatchPhase.HeroSelect)
+            return;
+
         EnsureStyles();
 
         GUI.Label(
@@ -498,16 +433,12 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         GUI.Label(
             new Rect(Screen.width - 260f, 38f, 240f, 22f),
-            HeroCatalog.Get(localHeroId).Name + "  [H]",
+            HeroCatalog.Get(localHeroId).Name,
             smallRightStyle);
 
         DrawAbilityBar();
 
-        if (IsHeroMenuVisible())
-        {
-            DrawHeroMenu();
-        }
-        else if (IsBuyMenuVisible())
+        if (IsBuyMenuVisible())
         {
             DrawBuyMenu();
         }
@@ -515,7 +446,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         {
             GUI.Label(
                 new Rect(0f, Screen.height - 130f, Screen.width, 22f),
-                IsHeroPickWindowOpen() ? "B: BUY ABILITIES    H: CHOOSE HERO" : "B: BUY ABILITIES",
+                "B: BUY ABILITIES",
                 smallStyle);
         }
     }
@@ -597,10 +528,14 @@ public sealed class LoadoutManager : NetworkBehaviour
             bool affordable = localCredits >= ability.Cost;
 
             GUI.Label(
-                new Rect(panel.x + 20f, rowY, 300f, 36f),
+                new Rect(panel.x + 20f, rowY - 6f, 340f, 26f),
                 "[" + (i + 1) + "]  " + ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   "
                     + localCharges[i] + "/" + ability.MaxCharges,
                 rowStyle);
+            GUI.Label(
+                new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
+                "<color=#b0b0b0>" + ability.Description + "</color>",
+                smallLeftStyle);
 
             GUI.enabled = !full && affordable;
             string buttonText = full ? "FULL" : ability.Cost + " CR";
@@ -611,63 +546,7 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         GUI.Label(
             new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
-            "Number keys also buy. Abilities recharge every round.\nBuy while dead or during the countdown. B closes the menu, H opens hero select.",
-            smallStyle);
-
-        GUI.depth = previousDepth;
-    }
-
-    private void DrawHeroMenu()
-    {
-        const float width = 620f;
-        const float rowHeight = 62f;
-        float height = 90f + HeroCatalog.Count * rowHeight + 50f;
-        Rect panel = new Rect(
-            Screen.width * 0.5f - width * 0.5f,
-            Screen.height * 0.5f - height * 0.5f - 30f,
-            width,
-            height);
-
-        Color previousColor = GUI.color;
-        int previousDepth = GUI.depth;
-        GUI.depth = -500;
-
-        GUI.color = new Color(1f, 1f, 1f, 0.97f);
-        GUI.Box(panel, GUIContent.none);
-        GUI.color = previousColor;
-
-        GUI.Label(new Rect(panel.x, panel.y + 8f, panel.width, 28f), "CHOOSE YOUR HERO", titleStyle);
-
-        for (int i = 0; i < HeroCatalog.Count; i++)
-        {
-            HeroDefinition hero = HeroCatalog.Get(i);
-            float rowY = panel.y + 48f + i * rowHeight;
-            bool picked = i == localHeroId;
-
-            string stats = "HP " + hero.MaxHealth
-                + "   SPEED x" + hero.SpeedMultiplier.ToString("0.0")
-                + "   " + hero.Weapon.Name + " " + hero.Weapon.Damage + " dmg, "
-                + hero.Weapon.ShotsPerSecond.ToString("0.#") + "/s" + (hero.Weapon.Automatic ? " AUTO" : string.Empty);
-
-            string kit = hero.Abilities[0].DisplayName + " / " + hero.Abilities[1].DisplayName
-                + " / " + hero.Abilities[2].DisplayName + "   ULT " + hero.Ultimate.DisplayName;
-
-            GUI.Label(
-                new Rect(panel.x + 20f, rowY, 430f, 24f),
-                "[" + (i + 1) + "]  " + hero.Name + "  -  " + hero.Role,
-                rowStyle);
-            GUI.Label(new Rect(panel.x + 20f, rowY + 22f, 440f, 18f), stats, smallLeftStyle);
-            GUI.Label(new Rect(panel.x + 20f, rowY + 38f, 440f, 18f), kit, smallLeftStyle);
-
-            GUI.enabled = !picked;
-            if (GUI.Button(new Rect(panel.x + panel.width - 140f, rowY + 8f, 120f, 34f), picked ? "PICKED" : "PICK"))
-                PickHero(i);
-            GUI.enabled = true;
-        }
-
-        GUI.Label(
-            new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
-            "Number keys also pick. Heroes can only be chosen before the match starts.\nExtra ability charges are lost on a hero change. H closes this menu, B opens the buy menu.",
+            "Number keys also buy. Abilities recharge every round.\nBuy while dead or during the countdown. B closes the menu.",
             smallStyle);
 
         GUI.depth = previousDepth;

@@ -9,7 +9,8 @@ public enum MatchPhase
     Countdown = 1,  // everybody spawned at their team spawn, movement frozen
     Live = 2,       // round running
     RoundEnd = 3,   // short pause, winner shown
-    MatchEnd = 4    // a team reached the target score
+    MatchEnd = 4,   // a team reached the target score
+    HeroSelect = 5  // before round 1: every player picks and locks a hero, nobody is spawned
 }
 
 /// <summary>
@@ -19,6 +20,8 @@ public enum MatchPhase
 ///  - No time limit: a shrinking zone (damage outside of it) forces the fight.
 ///    Capture zones only give buffs, they do not decide rounds.
 ///  - First team to <see cref="roundsToWin"/> round wins takes the match.
+///  - Every match starts with the hero select (agent select): each player picks and locks a
+///    hero (a hero can only be locked once per team), then round 1 begins.
 ///
 /// Place ONE object with NetworkObject + MatchManager in the scene (the
 /// "Build Skirmish Test Map" editor tool does that). Without a MatchManager in
@@ -38,6 +41,13 @@ public sealed class MatchManager : NetworkBehaviour
     [SerializeField, Min(1f)] private float roundEndSeconds = 5f;
     [SerializeField, Min(1f)] private float matchEndSeconds = 10f;
     [SerializeField, Min(1)] private int minPlayersPerTeam = 1;
+
+    [Header("Hero select (before every match)")]
+    [SerializeField, Min(5f)] private float heroSelectSeconds = 30f;
+    [Tooltip("When everybody has locked in, the select ends after this many seconds.")]
+    [SerializeField, Min(0.5f)] private float heroSelectAllLockedSeconds = 1.5f;
+    [Tooltip("A hero can only be picked by one player per team (as long as there are enough heroes).")]
+    [SerializeField] private bool uniqueHeroesPerTeam = true;
 
     [Header("Shrinking zone (replaces a round time limit)")]
     [SerializeField] private Vector3 zoneCenter = Vector3.zero;
@@ -67,6 +77,9 @@ public sealed class MatchManager : NetworkBehaviour
     private readonly NetworkVariable<int> roundWinner = new NetworkVariable<int>(-1);
     private readonly NetworkVariable<double> phaseEndsAt = new NetworkVariable<double>(0d);
     private readonly NetworkVariable<double> liveStartedAt = new NetworkVariable<double>(0d);
+
+    // Hero select state, visible to everybody (the select screen shows the teammates' picks).
+    private readonly NetworkList<HeroSelection> selections = new NetworkList<HeroSelection>();
 
     // ---- server-only state
     private readonly Dictionary<ulong, int> teamByClient = new Dictionary<ulong, int>();
@@ -146,6 +159,10 @@ public sealed class MatchManager : NetworkBehaviour
     {
         Instance = this;
 
+        // The agent select screen is local UI, every machine (host and clients) gets it.
+        if (!Application.isBatchMode && GetComponent<HeroSelectScreen>() == null)
+            gameObject.AddComponent<HeroSelectScreen>();
+
         if (!IsServer)
             return;
 
@@ -208,6 +225,10 @@ public sealed class MatchManager : NetworkBehaviour
                     StartMatch();
                 break;
 
+            case MatchPhase.HeroSelect:
+                UpdateHeroSelect(now);
+                break;
+
             case MatchPhase.Countdown:
                 if (now >= phaseEndsAt.Value)
                     BeginLive();
@@ -238,7 +259,19 @@ public sealed class MatchManager : NetworkBehaviour
         if (teamByClient.ContainsKey(clientId))
             return;
 
-        teamByClient[clientId] = PickTeamForNewPlayer();
+        int team = PickTeamForNewPlayer();
+        teamByClient[clientId] = team;
+
+        if (phase.Value == MatchPhase.HeroSelect)
+        {
+            // Joined while the others are choosing: takes part in the select, nobody spawns yet.
+            AddSelectionEntry(clientId, team);
+            return;
+        }
+
+        // Joined later (countdown / round): no select, gets a hero that is still free in the team.
+        if (phase.Value != MatchPhase.Waiting && LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerSetHero(clientId, PickHeroForLateJoiner(clientId, team));
 
         // Joining during a live round: treat like a first death (base respawn time).
         float delay = phase.Value == MatchPhase.Live ? baseRespawnSeconds : 0.2f;
@@ -299,6 +332,10 @@ public sealed class MatchManager : NetworkBehaviour
         alive.Remove(clientId);
         StopPending(clientId);
 
+        int selectionIndex = FindSelection(clientId);
+        if (selectionIndex >= 0)
+            selections.RemoveAt(selectionIndex);
+
         if (phase.Value == MatchPhase.Live)
             CheckRoundWin();
     }
@@ -325,6 +362,7 @@ public sealed class MatchManager : NetworkBehaviour
 
     private void ResetToWaiting()
     {
+        selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
         roundNumber.Value = 0;
@@ -342,8 +380,245 @@ public sealed class MatchManager : NetworkBehaviour
         if (LoadoutManager.Instance != null)
             LoadoutManager.Instance.ServerResetMatch();
 
+        BeginHeroSelect();
+    }
+
+    // ------------------------------------------------------------- hero select
+
+    /// <summary>Everybody leaves the arena and picks a hero. Round 1 starts afterwards.</summary>
+    private void BeginHeroSelect()
+    {
+        StopAllPending();
+        deathsThisRound.Clear();
+        alive.Clear();
+
+        // Players that were free-roaming while waiting (or the last match) are removed.
+        foreach (NetworkClient client in new List<NetworkClient>(NetworkManager.ConnectedClientsList))
+        {
+            NetworkObject playerObject = client.PlayerObject;
+            if (playerObject != null && playerObject.IsSpawned)
+                playerObject.Despawn(true);
+        }
+
+        selections.Clear();
+        foreach (KeyValuePair<ulong, int> entry in teamByClient)
+            AddSelectionEntry(entry.Key, entry.Value);
+
+        roundWinner.Value = -1;
+        phase.Value = MatchPhase.HeroSelect;
+        phaseEndsAt.Value = NetworkManager.ServerTime.Time + heroSelectSeconds;
+    }
+
+    private void UpdateHeroSelect(double now)
+    {
+        if (now >= phaseEndsAt.Value)
+        {
+            FinishHeroSelect();
+            return;
+        }
+
+        // Everybody locked in: shorten the wait.
+        if (selections.Count > 0 && AllLockedIn()
+            && phaseEndsAt.Value - now > heroSelectAllLockedSeconds)
+        {
+            phaseEndsAt.Value = now + heroSelectAllLockedSeconds;
+        }
+    }
+
+    private void FinishHeroSelect()
+    {
+        // Players who did not lock in get what they hovered over, or a free hero if a teammate took it.
+        for (int i = 0; i < selections.Count; i++)
+        {
+            HeroSelection entry = selections[i];
+            int heroId = entry.HeroId;
+
+            if (!HeroCatalog.IsValid(heroId) || (!entry.Locked && IsHeroLockedByTeammate(entry.Team, heroId, entry.ClientId)))
+                heroId = FirstFreeHero(entry.Team, entry.ClientId);
+
+            if (LoadoutManager.Instance != null)
+                LoadoutManager.Instance.ServerSetHero(entry.ClientId, heroId);
+        }
+
+        selections.Clear();
         StartRound();
     }
+
+    private void AddSelectionEntry(ulong clientId, int team)
+    {
+        selections.Add(new HeroSelection
+        {
+            ClientId = clientId,
+            Team = team,
+            HeroId = FirstFreeHero(team, clientId, includeHovered: true),
+            Locked = false
+        });
+    }
+
+    private int FindSelection(ulong clientId)
+    {
+        for (int i = 0; i < selections.Count; i++)
+        {
+            if (selections[i].ClientId == clientId)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private bool AllLockedIn()
+    {
+        for (int i = 0; i < selections.Count; i++)
+        {
+            if (!selections[i].Locked)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>True if a teammate (not <paramref name="clientId"/>) has this hero locked in.</summary>
+    private bool IsHeroLockedByTeammate(int team, int heroId, ulong clientId)
+    {
+        if (!uniqueHeroesPerTeam || HeroCatalog.Count <= 1)
+            return false;
+
+        for (int i = 0; i < selections.Count; i++)
+        {
+            HeroSelection other = selections[i];
+            if (other.Team == team && other.ClientId != clientId && other.Locked && other.HeroId == heroId)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>First hero nobody in the team has locked (or, with includeHovered, even looked at).</summary>
+    private int FirstFreeHero(int team, ulong clientId, bool includeHovered = false)
+    {
+        for (int heroId = 0; heroId < HeroCatalog.Count; heroId++)
+        {
+            bool taken = false;
+            for (int i = 0; i < selections.Count; i++)
+            {
+                HeroSelection other = selections[i];
+                if (other.Team != team || other.ClientId == clientId || other.HeroId != heroId)
+                    continue;
+
+                if (other.Locked || includeHovered)
+                {
+                    taken = true;
+                    break;
+                }
+            }
+
+            if (!taken)
+                return heroId;
+        }
+
+        return HeroCatalog.DefaultHeroId;
+    }
+
+    /// <summary>For players joining after the select: a hero that no teammate currently plays.</summary>
+    private int PickHeroForLateJoiner(ulong clientId, int team)
+    {
+        if (LoadoutManager.Instance == null)
+            return HeroCatalog.DefaultHeroId;
+
+        for (int heroId = 0; heroId < HeroCatalog.Count; heroId++)
+        {
+            bool used = false;
+            foreach (KeyValuePair<ulong, int> entry in teamByClient)
+            {
+                if (entry.Key == clientId || entry.Value != team)
+                    continue;
+
+                if (LoadoutManager.Instance.ServerGetHeroId(entry.Key) == heroId)
+                {
+                    used = true;
+                    break;
+                }
+            }
+
+            if (!used || !uniqueHeroesPerTeam)
+                return heroId;
+        }
+
+        return HeroCatalog.DefaultHeroId;
+    }
+
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
+    private void SelectHeroRpc(int heroId, RpcParams rpcParams = default)
+    {
+        if (!IsServer || phase.Value != MatchPhase.HeroSelect || !HeroCatalog.IsValid(heroId))
+            return;
+
+        ulong sender = rpcParams.Receive.SenderClientId;
+        int index = FindSelection(sender);
+        if (index < 0)
+            return;
+
+        HeroSelection entry = selections[index];
+        if (entry.Locked || entry.HeroId == heroId || IsHeroLockedByTeammate(entry.Team, heroId, sender))
+            return;
+
+        entry.HeroId = heroId;
+        selections[index] = entry;
+    }
+
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
+    private void LockHeroRpc(RpcParams rpcParams = default)
+    {
+        if (!IsServer || phase.Value != MatchPhase.HeroSelect)
+            return;
+
+        ulong sender = rpcParams.Receive.SenderClientId;
+        int index = FindSelection(sender);
+        if (index < 0)
+            return;
+
+        HeroSelection entry = selections[index];
+        if (entry.Locked || IsHeroLockedByTeammate(entry.Team, entry.HeroId, sender))
+            return;
+
+        entry.Locked = true;
+        selections[index] = entry;
+    }
+
+    // ---- API for the select screen (runs on every machine)
+
+    public void RequestSelectHero(int heroId) => SelectHeroRpc(heroId);
+
+    public void RequestLockHero() => LockHeroRpc();
+
+    public int SelectionCount => selections.Count;
+
+    public HeroSelection GetSelection(int index) => selections[index];
+
+    /// <summary>This machine's own row of the select (false if the player is not part of it).</summary>
+    public bool TryGetLocalSelection(out HeroSelection selection)
+    {
+        for (int i = 0; i < selections.Count; i++)
+        {
+            if (selections[i].ClientId == NetworkManager.LocalClientId)
+            {
+                selection = selections[i];
+                return true;
+            }
+        }
+
+        selection = default;
+        return false;
+    }
+
+    /// <summary>Client-side check for greying out heroes a teammate already locked.</summary>
+    public bool IsHeroTakenByTeammate(int team, int heroId, ulong clientId)
+    {
+        return IsHeroLockedByTeammate(team, heroId, clientId);
+    }
+
+    public float HeroSelectSecondsLeft =>
+        Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
 
     private void StartRound()
     {
@@ -432,14 +707,6 @@ public sealed class MatchManager : NetworkBehaviour
     public MatchPhase Phase => phase.Value;
     public int RoundNumber => roundNumber.Value;
 
-    /// <summary>
-    /// The hero can only be chosen before the match starts: while waiting for players and
-    /// in the countdown of round 1. Switching heroes inside a running match is not allowed.
-    /// </summary>
-    public bool IsHeroPickWindowOpen =>
-        phase.Value == MatchPhase.Waiting
-        || (phase.Value == MatchPhase.Countdown && roundNumber.Value <= 1);
-
     /// <summary>Current radius of the shrinking zone (same result on every machine).</summary>
     public float GetZoneRadius()
     {
@@ -488,20 +755,6 @@ public sealed class MatchManager : NetworkBehaviour
             if (health.TryApplyDamage(damage, out bool killed) && killed && LoadoutManager.Instance != null)
                 LoadoutManager.Instance.ServerRegisterDeath(victimId);
         }
-    }
-
-    /// <summary>
-    /// Server only. A player picked another hero: while waiting / in the countdown they
-    /// respawn right away as that hero. In a live round only dead players can pick, and
-    /// their pending respawn already uses the new hero.
-    /// </summary>
-    public void ServerRespawnForHeroChange(ulong clientId)
-    {
-        if (!IsServer || !teamByClient.ContainsKey(clientId))
-            return;
-
-        if (phase.Value == MatchPhase.Waiting || phase.Value == MatchPhase.Countdown)
-            QueueSpawn(clientId, 0.05f);
     }
 
     /// <summary>Server only: team of a player (-1 if unknown).</summary>
@@ -906,6 +1159,9 @@ public sealed class MatchManager : NetworkBehaviour
         {
             case MatchPhase.Waiting:
                 status = "WAITING FOR PLAYERS (1 PER TEAM)";
+                break;
+            case MatchPhase.HeroSelect:
+                status = "AGENT SELECT  -  " + Mathf.CeilToInt(remaining);
                 break;
             case MatchPhase.Countdown:
                 status = $"ROUND {roundNumber.Value}  -  STARTS IN {Mathf.CeilToInt(remaining)}";
