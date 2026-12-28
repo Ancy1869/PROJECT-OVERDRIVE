@@ -127,7 +127,8 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         Color color = MatchManager.GetTeamColor(teamIndex);
         foreach (Renderer rendererComponent in GetComponentsInChildren<Renderer>(true))
         {
-            if (rendererComponent != null)
+            // A real hero model keeps its own look (HeroModelBinder tints its "TeamColor" materials).
+            if (rendererComponent != null && rendererComponent.GetComponentInParent<HeroModelRoot>() == null)
                 rendererComponent.material.color = color;
         }
     }

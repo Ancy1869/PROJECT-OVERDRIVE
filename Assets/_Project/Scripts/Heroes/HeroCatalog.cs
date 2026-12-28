@@ -1,13 +1,23 @@
 using UnityEngine;
 
-/// <summary>Which gunshot sound a weapon uses (see WeaponAudio).</summary>
+/// <summary>Which gunshot sound a weapon uses (see WeaponAudio). Append new sounds at the END.</summary>
 public enum WeaponSound
 {
     Rifle = 0,
     Smg = 1,
     Cannon = 2,
     Shotgun = 3,
-    Sniper = 4
+    Sniper = 4,
+    Card = 5
+}
+
+/// <summary>Optional second fire mode on the right mouse button.</summary>
+public enum WeaponAltFire
+{
+    None = 0,
+
+    /// <summary>Throws every round left in the magazine at once (fan of projectiles, Jett-knife style).</summary>
+    ThrowAll = 1
 }
 
 /// <summary>Weapon values of a hero. Used by NetworkHitscanWeapon.</summary>
@@ -24,6 +34,9 @@ public readonly struct WeaponStats
     public readonly float ReloadSeconds;
     public readonly int Pellets;           // 1 = normal weapon, more = shotgun
     public readonly float SpreadDegrees;   // cone half angle for pellets
+    public readonly WeaponAltFire AltFire;
+    public readonly int AltDamage;         // per projectile of the alt fire
+    public readonly float AltSpreadDegrees;
 
     public WeaponStats(
         string name,
@@ -36,7 +49,10 @@ public readonly struct WeaponStats
         int reserveAmmo,
         float reloadSeconds,
         int pellets = 1,
-        float spreadDegrees = 0f)
+        float spreadDegrees = 0f,
+        WeaponAltFire altFire = WeaponAltFire.None,
+        int altDamage = 0,
+        float altSpreadDegrees = 0f)
     {
         Name = name;
         Damage = damage;
@@ -49,25 +65,33 @@ public readonly struct WeaponStats
         ReloadSeconds = reloadSeconds;
         Pellets = pellets;
         SpreadDegrees = spreadDegrees;
+        AltFire = altFire;
+        AltDamage = altDamage;
+        AltSpreadDegrees = altSpreadDegrees;
     }
 }
 
 /// <summary>
-/// Everything that makes a hero different: stats, weapon and ability kit.
+/// Everything that makes a hero different: stats, weapons, ability kit and voice lines.
 /// Plain C# data for now. When the real heroes arrive this can be turned into a
 /// ScriptableObject without touching the systems that read it.
 /// </summary>
 public sealed class HeroDefinition
 {
+    public const int MaxWeapons = 2;
+
     public readonly string Name;
     public readonly string Role;
     public readonly string Description;
     public readonly Color AccentColor;
     public readonly int MaxHealth;
     public readonly float SpeedMultiplier;
-    public readonly WeaponStats Weapon;
+    public readonly WeaponStats Weapon;            // weapon slot 0 (key 1)
+    public readonly bool HasSecondaryWeapon;
+    public readonly WeaponStats SecondaryWeapon;   // weapon slot 1 (key 2)
     public readonly AbilityDefinition[] Abilities; // length HeroKit.AbilityCount
     public readonly AbilityDefinition Ultimate;
+    public readonly VoiceLineSet Voice;            // null = this hero says nothing yet
 
     public HeroDefinition(
         string name,
@@ -78,7 +102,9 @@ public sealed class HeroDefinition
         float speedMultiplier,
         WeaponStats weapon,
         AbilityDefinition[] abilities,
-        AbilityDefinition ultimate)
+        AbilityDefinition ultimate,
+        WeaponStats? secondaryWeapon = null,
+        VoiceLineSet voice = null)
     {
         Name = name;
         Role = role;
@@ -87,8 +113,32 @@ public sealed class HeroDefinition
         MaxHealth = maxHealth;
         SpeedMultiplier = speedMultiplier;
         Weapon = weapon;
+        HasSecondaryWeapon = secondaryWeapon.HasValue;
+        SecondaryWeapon = secondaryWeapon.GetValueOrDefault();
         Abilities = abilities;
         Ultimate = ultimate;
+        Voice = voice;
+    }
+
+    /// <summary>
+    /// Name used for folders (Resources/Heroes/Cardtrick/..., Resources/Voice/Cardtrick/...):
+    /// first letter upper case, rest lower case.
+    /// </summary>
+    public string ResourceFolder
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(Name))
+                return "Hero";
+
+            return char.ToUpperInvariant(Name[0]) + Name.Substring(1).ToLowerInvariant();
+        }
+    }
+
+    /// <summary>Weapon slot 0 or 1. Slot 1 falls back to slot 0 for heroes with a single weapon.</summary>
+    public WeaponStats GetWeapon(int weaponSlot)
+    {
+        return weaponSlot == 1 && HasSecondaryWeapon ? SecondaryWeapon : Weapon;
     }
 
     /// <summary>Slot 0-2 = abilities, slot 3 = ultimate.</summary>
@@ -142,7 +192,35 @@ public static class HeroCatalog
             90, 1.0f,
             new WeaponStats("LONGBOW", 78, 1f, 200f, false, WeaponSound.Sniper, 5, 15, 2.6f),
             new AbilityDefinition[] { new SonarAbility(), new AdrenalineAbility(), new HealAbility() },
-            new OverwatchUltimate())
+            new OverwatchUltimate()),
+
+        // Card magician. Slots: Q Dead Man's Hand, E Soul Card, C Shadow Shuffle, X House of Cards.
+        // Weapons: 1 Rapid Deal (card SMG), 2 Razor Cards (throwing cards, right click = throw all).
+        new HeroDefinition(
+            "CARDTRICK", "TRICKSTER",
+            "Card magician. Sprays cards, teleports and gambles it all.",
+            new Color(0.95f, 0.22f, 0.35f),
+            90, 1.05f,
+            new WeaponStats("RAPID DEAL", 11, 10f, 50f, true, WeaponSound.Smg, 30, 90, 1.9f, 1, 1.5f),
+            new AbilityDefinition[] { new DeadMansHandAbility(), new SoulCardAbility(), new ShadowShuffleAbility() },
+            new HouseOfCardsUltimate(),
+            new WeaponStats(
+                "RAZOR CARDS", 40, 2.2f, 70f, false, WeaponSound.Card, 5, 10, 2.2f,
+                1, 0f, WeaponAltFire.ThrowAll, 22, 4f),
+            new VoiceLineSet()
+                .Add(VoiceEvent.Pick, "I'm the one with an ace up my sleeve.")
+                .Add(VoiceEvent.Kill,
+                    "Fold.",
+                    "Read you like an open hand.",
+                    "Bad draw.",
+                    "Never bet against the dealer.",
+                    "Pick a card. Any card. Oh - that's the death one.")
+                .Add(VoiceEvent.Ability0, "Dead man's hand. Literally.")
+                .Add(VoiceEvent.Ability1, "One more for the deck.", "I'll be keeping this one.")
+                // No line in the voice sheet yet for Shadow Shuffle (C): add it here when it exists.
+                .Add(VoiceEvent.Ultimate, "Let's bring the house down!")
+                .Add(VoiceEvent.UltimateWin, "The house always wins.")
+                .Add(VoiceEvent.Ace, "Royal flush.", "Clean sweep. Deal 'em again."))
     };
 
     public static int Count => heroes.Length;

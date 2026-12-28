@@ -362,6 +362,7 @@ public sealed class MatchManager : NetworkBehaviour
 
     private void ResetToWaiting()
     {
+        HouseOfCards.ServerAbortAll();
         selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
@@ -388,6 +389,7 @@ public sealed class MatchManager : NetworkBehaviour
     /// <summary>Everybody leaves the arena and picks a hero. Round 1 starts afterwards.</summary>
     private void BeginHeroSelect()
     {
+        HouseOfCards.ServerAbortAll();
         StopAllPending();
         deathsThisRound.Clear();
         alive.Clear();
@@ -622,6 +624,7 @@ public sealed class MatchManager : NetworkBehaviour
 
     private void StartRound()
     {
+        HouseOfCards.ServerAbortAll();
         StopAllPending();
         deathsThisRound.Clear();
         alive.Clear();
@@ -702,6 +705,25 @@ public sealed class MatchManager : NetworkBehaviour
         return count;
     }
 
+    /// <summary>Server: living players of a team (used for ace detection).</summary>
+    public int ServerCountAlive(int team)
+    {
+        return CountAlive(team);
+    }
+
+    /// <summary>Server: number of players in a team, dead or alive.</summary>
+    public int ServerTeamSize(int team)
+    {
+        int count = 0;
+        foreach (int clientTeam in teamByClient.Values)
+        {
+            if (clientTeam == team)
+                count++;
+        }
+
+        return count;
+    }
+
     // -------------------------------------------------------------------- zone
 
     public MatchPhase Phase => phase.Value;
@@ -720,6 +742,10 @@ public sealed class MatchManager : NetworkBehaviour
 
     public bool IsOutsideZone(Vector3 position)
     {
+        // Players inside the House of Cards arena are far away from the map but not "outside".
+        if (HouseOfCardsArena.Contains(position))
+            return false;
+
         Vector3 delta = position - zoneCenter;
         delta.y = 0f;
         return delta.magnitude > GetZoneRadius();

@@ -202,8 +202,11 @@ public sealed class LoadoutManager : NetworkBehaviour
         ServerSyncAll();
     }
 
-    /// <summary>A player killed another player: credits + ult points for the killer, death rewards for the victim.</summary>
-    public void ServerRegisterKill(ulong killerClientId, ulong victimClientId)
+    /// <summary>
+    /// A player killed another player: credits + ult points for the killer, death rewards for the
+    /// victim. The victim position is needed by kill effects of the killer's hero (Soul Card, ...).
+    /// </summary>
+    public void ServerRegisterKill(ulong killerClientId, ulong victimClientId, Vector3 victimPosition)
     {
         if (!IsServer)
             return;
@@ -214,6 +217,11 @@ public sealed class LoadoutManager : NetworkBehaviour
         ServerSync(killerClientId);
 
         ServerRegisterDeath(victimClientId);
+
+        // Kill effects and voice lines of the killer's hero (nothing happens if the killer is gone).
+        PlayerAbilities killerAbilities = PlayerAbilities.FindFor(killerClientId);
+        if (killerAbilities != null)
+            killerAbilities.ServerOnKill(victimPosition);
     }
 
     /// <summary>A player died (also used for deaths without a killer, e.g. the zone).</summary>
@@ -468,10 +476,25 @@ public sealed class LoadoutManager : NetworkBehaviour
             AbilityDefinition ability = HeroCatalog.GetAbility(localHeroId, i);
             Rect rect = new Rect(startX + i * (boxWidth + gap), y, boxWidth, boxHeight);
 
-            GUI.color = localCharges[i] > 0 ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+            // Abilities without charges (Soul Card) show their own state instead of "n / max".
+            string status;
+            bool usable;
+            if (ability.SelfManaged)
+            {
+                PlayerAbilities own = PlayerAbilities.Local;
+                usable = own != null && own.SoulCardReady;
+                status = own != null ? own.SoulCardStatus : "NO CARD";
+            }
+            else
+            {
+                usable = localCharges[i] > 0;
+                status = localCharges[i] + " / " + ability.MaxCharges;
+            }
+
+            GUI.color = usable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
             GUI.Box(rect, GUIContent.none);
             GUI.Label(new Rect(rect.x, rect.y + 4f, rect.width, 18f), "[" + HeroKit.SlotKeys[i] + "]  " + ability.DisplayName, smallStyle);
-            GUI.Label(new Rect(rect.x, rect.y + 26f, rect.width, 28f), localCharges[i] + " / " + ability.MaxCharges, titleStyle);
+            GUI.Label(new Rect(rect.x, rect.y + 26f, rect.width, 28f), status, ability.SelfManaged ? smallStyle : titleStyle);
         }
 
         // Ultimate
@@ -527,10 +550,10 @@ public sealed class LoadoutManager : NetworkBehaviour
             bool full = localCharges[i] >= ability.MaxCharges;
             bool affordable = localCredits >= ability.Cost;
 
+            string counter = ability.SelfManaged ? "PASSIVE" : localCharges[i] + "/" + ability.MaxCharges;
             GUI.Label(
                 new Rect(panel.x + 20f, rowY - 6f, 340f, 26f),
-                "[" + (i + 1) + "]  " + ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   "
-                    + localCharges[i] + "/" + ability.MaxCharges,
+                "[" + (i + 1) + "]  " + ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   " + counter,
                 rowStyle);
             GUI.Label(
                 new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
@@ -538,7 +561,7 @@ public sealed class LoadoutManager : NetworkBehaviour
                 smallLeftStyle);
 
             GUI.enabled = !full && affordable;
-            string buttonText = full ? "FULL" : ability.Cost + " CR";
+            string buttonText = ability.SelfManaged ? "-" : full ? "FULL" : ability.Cost + " CR";
             if (GUI.Button(new Rect(panel.x + panel.width - 140f, rowY, 120f, 34f), buttonText))
                 BuyAbilityRpc(i);
             GUI.enabled = true;

@@ -78,6 +78,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
             return;
 
         match.RequestLockHero();
+        VoiceLineSystem.PlayPick(local.HeroId);
     }
 
     // ------------------------------------------------------------------------ UI
@@ -260,8 +261,8 @@ public sealed class HeroSelectScreen : MonoBehaviour
     private void DrawCards(MatchManager match, bool hasLocal, HeroSelection local, float width)
     {
         const float top = 120f;
-        const float cardHeight = 470f;
-        const float gap = 14f;
+        const float cardHeight = 480f;
+        const float gap = 10f;
 
         float areaX = 290f;
         float areaWidth = width - areaX - 30f;
@@ -326,6 +327,22 @@ public sealed class HeroSelectScreen : MonoBehaviour
                 textStyle);
             y += 54f;
 
+            // Second weapon (key 2), e.g. the throwing cards of CARDTRICK.
+            if (hero.HasSecondaryWeapon)
+            {
+                WeaponStats second = hero.SecondaryWeapon;
+                string secondDamage = second.Pellets > 1
+                    ? second.Pellets + " x " + second.Damage
+                    : second.Damage.ToString();
+
+                string secondText = "<b>[2] " + second.Name + "</b>  " + secondDamage + " dmg  MAG " + second.MagazineSize;
+                if (second.AltFire == WeaponAltFire.ThrowAll)
+                    secondText += "\n<color=#b0b0b0>Right click: throw all</color>";
+
+                GUI.Label(new Rect(x, y, innerWidth, 36f), secondText, smallStyle);
+                y += 38f;
+            }
+
             for (int slot = 0; slot <= HeroKit.UltimateSlot; slot++)
             {
                 AbilityDefinition ability = hero.GetSlot(slot);
@@ -374,7 +391,11 @@ public sealed class HeroSelectScreen : MonoBehaviour
         GUI.enabled = !local.Locked && !taken;
         string label = local.Locked ? "LOCKED IN" : "LOCK IN  [ENTER]";
         if (GUI.Button(new Rect(centerX - 150f, height - 84f, 300f, 56f), label, buttonStyle))
+        {
             match.RequestLockHero();
+            VoiceLineSystem.PlayPick(local.HeroId);
+        }
+
         GUI.enabled = true;
     }
 }

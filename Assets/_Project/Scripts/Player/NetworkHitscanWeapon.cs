@@ -4,9 +4,11 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Server-authoritative hitscan weapon with magazine, reserve ammo and reload.
+/// Server-authoritative hitscan weapon with magazine, reserve ammo, reload and up to two weapons.
 ///
 ///  - Left click fires a ray from the owning player's first-person camera (R reloads).
+///  - Heroes with a second weapon switch with 1 / 2 (or the mouse wheel). Both weapons keep their
+///    own ammo. Some weapons have an alt fire on the right mouse button (ThrowAll).
 ///  - Ammo lives on the server (NetworkVariables). The shooter predicts its own magazine so the
 ///    weapon reacts instantly, and the server value corrects it.
 ///  - The hero decides the weapon values (see HeroCatalog). Legacy scenes without a hero keep the
@@ -17,6 +19,9 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(NetworkObject))]
 public sealed class NetworkHitscanWeapon : NetworkBehaviour
 {
+    private const float EquipSeconds = 0.35f;
+    private const float AltFireLockSeconds = 0.6f;
+
     [Header("Weapon (used when no hero is applied)")]
     [SerializeField, Min(1)] private int damage = 25;
     [SerializeField, Min(0.01f)] private float shotsPerSecond = 4f;
@@ -28,6 +33,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
     private struct ActiveWeapon
     {
+        public string Name;
         public int Damage;
         public float Rate;
         public float Range;
@@ -38,11 +44,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         public float ReloadSeconds;
         public int Pellets;
         public float SpreadDegrees;
+        public WeaponAltFire AltFire;
+        public int AltDamage;
+        public float AltSpreadDegrees;
     }
 
-    // ---- server owned ammo state (readable by everybody, only the server writes)
-    private readonly NetworkVariable<int> magazine = new NetworkVariable<int>(0);
-    private readonly NetworkVariable<int> reserve = new NetworkVariable<int>(0);
+    // ---- server owned state (readable by everybody, only the server writes)
+    // NetworkVariables cannot live in an array, so the two weapon slots are written out.
+    private readonly NetworkVariable<int> activeSlot = new NetworkVariable<int>(0);
+    private readonly NetworkVariable<int> magazine0 = new NetworkVariable<int>(0);
+    private readonly NetworkVariable<int> magazine1 = new NetworkVariable<int>(0);
+    private readonly NetworkVariable<int> reserve0 = new NetworkVariable<int>(0);
+    private readonly NetworkVariable<int> reserve1 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<bool> reloading = new NetworkVariable<bool>(false);
 
     private float nextServerShotTime;
@@ -50,23 +63,55 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private float serverReloadEndsAt;
 
     // ---- owner side prediction
+    private int localSlot;
+    private float lastLocalSwitchTime = -10f;
     private float nextLocalShotTime;
-    private int predictedMagazine;
+    private readonly int[] predictedMagazine = new int[HeroDefinition.MaxWeapons];
     private float lastLocalShotTime = -10f;
     private float localReloadStart = -10f;
     private float localReloadUntil = -10f;
     private float nextDryClickTime;
+    private PlayerAbilities playerAbilities;
 
     private GUIStyle ammoStyle;
     private GUIStyle ammoSmallStyle;
+    private GUIStyle weaponNameStyle;
 
-    public int Magazine => IsOwner ? predictedMagazine : magazine.Value;
-    public int Reserve => reserve.Value;
+    private int CurrentSlot => IsOwner ? localSlot : activeSlot.Value;
+
+    private NetworkVariable<int> MagazineVar(int slot)
+    {
+        return slot == 1 ? magazine1 : magazine0;
+    }
+
+    private NetworkVariable<int> ReserveVar(int slot)
+    {
+        return slot == 1 ? reserve1 : reserve0;
+    }
+
+    /// <summary>Magazine of the weapon in hand (own prediction for the owner).</summary>
+    public int Magazine => IsOwner ? predictedMagazine[CurrentSlot] : MagazineVar(CurrentSlot).Value;
+    public int Reserve => ReserveVar(CurrentSlot).Value;
+
+    /// <summary>0 = primary, 1 = secondary weapon.</summary>
+    public int ActiveWeaponSlot => CurrentSlot;
+
+    private bool HeroHasSecondary()
+    {
+        NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
+        return health != null && health.HeroApplied && HeroCatalog.Get(health.HeroId).HasSecondaryWeapon;
+    }
 
     private ActiveWeapon GetWeapon()
     {
+        return GetWeapon(CurrentSlot);
+    }
+
+    private ActiveWeapon GetWeapon(int slot)
+    {
         ActiveWeapon weapon = new ActiveWeapon
         {
+            Name = "WEAPON",
             Damage = damage,
             Rate = shotsPerSecond,
             Range = range,
@@ -76,14 +121,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             Reserve = reserveAmmo,
             ReloadSeconds = reloadSeconds,
             Pellets = 1,
-            SpreadDegrees = 0f
+            SpreadDegrees = 0f,
+            AltFire = WeaponAltFire.None,
+            AltDamage = 0,
+            AltSpreadDegrees = 0f
         };
 
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         if (health == null || !health.HeroApplied)
             return weapon;
 
-        WeaponStats stats = HeroCatalog.Get(health.HeroId).Weapon;
+        WeaponStats stats = HeroCatalog.Get(health.HeroId).GetWeapon(slot);
+        weapon.Name = stats.Name;
         weapon.Damage = stats.Damage;
         weapon.Rate = stats.ShotsPerSecond;
         weapon.Range = stats.Range;
@@ -94,6 +143,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         weapon.ReloadSeconds = stats.ReloadSeconds;
         weapon.Pellets = stats.Pellets;
         weapon.SpreadDegrees = stats.SpreadDegrees;
+        weapon.AltFire = stats.AltFire;
+        weapon.AltDamage = stats.AltDamage;
+        weapon.AltSpreadDegrees = stats.AltSpreadDegrees;
         return weapon;
     }
 
@@ -101,28 +153,49 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
-        predictedMagazine = magazine.Value;
-        magazine.OnValueChanged += OnMagazineChanged;
+        localSlot = activeSlot.Value;
+        predictedMagazine[0] = magazine0.Value;
+        predictedMagazine[1] = magazine1.Value;
+
+        magazine0.OnValueChanged += OnMagazine0Changed;
+        magazine1.OnValueChanged += OnMagazine1Changed;
         reloading.OnValueChanged += OnReloadingChanged;
     }
 
     public override void OnNetworkDespawn()
     {
-        magazine.OnValueChanged -= OnMagazineChanged;
+        magazine0.OnValueChanged -= OnMagazine0Changed;
+        magazine1.OnValueChanged -= OnMagazine1Changed;
         reloading.OnValueChanged -= OnReloadingChanged;
     }
 
-    private void OnMagazineChanged(int previousValue, int newValue)
+    private void OnMagazine0Changed(int previousValue, int newValue)
+    {
+        HandleMagazineChanged(0, newValue);
+    }
+
+    private void OnMagazine1Changed(int previousValue, int newValue)
+    {
+        HandleMagazineChanged(1, newValue);
+    }
+
+    private void HandleMagazineChanged(int slot, int newValue)
     {
         // Do not let an older server value overwrite shots that are still on their way.
-        if (IsOwner && (Time.time - lastLocalShotTime > 0.4f || newValue > predictedMagazine))
-            predictedMagazine = newValue;
+        if (IsOwner && (Time.time - lastLocalShotTime > 0.4f || newValue > predictedMagazine[slot]))
+            predictedMagazine[slot] = newValue;
     }
 
     private void OnReloadingChanged(bool previousValue, bool newValue)
     {
         if (!IsOwner)
+        {
+            // Other players: just the reload animation.
+            if (newValue)
+                NotifyModel(false);
+
             return;
+        }
 
         if (newValue)
         {
@@ -133,12 +206,14 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 localReloadStart = Time.time;
                 localReloadUntil = Time.time + weapon.ReloadSeconds + 0.1f;
                 WeaponAudio.PlayReload();
+                NotifyModel(false);
             }
         }
         else
         {
             localReloadUntil = -10f;
-            predictedMagazine = magazine.Value;
+            int slot = CurrentSlot;
+            predictedMagazine[slot] = MagazineVar(slot).Value;
         }
     }
 
@@ -153,7 +228,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             ServerUpdateAmmo();
 
         if (IsOwner)
+        {
+            // The server is the boss: if it never accepted a weapon switch, follow it again.
+            if (Time.time - lastLocalSwitchTime > 0.6f && localSlot != activeSlot.Value)
+                localSlot = activeSlot.Value;
+
             OwnerInput();
+        }
     }
 
     // ------------------------------------------------------------------ server ammo
@@ -168,9 +249,23 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             if (!weaponKnown)
                 return;
 
-            ActiveWeapon weapon = GetWeapon();
-            magazine.Value = weapon.Magazine;
-            reserve.Value = weapon.Reserve;
+            ActiveWeapon primary = GetWeapon(0);
+            magazine0.Value = primary.Magazine;
+            reserve0.Value = primary.Reserve;
+
+            if (HeroHasSecondary())
+            {
+                ActiveWeapon secondary = GetWeapon(1);
+                magazine1.Value = secondary.Magazine;
+                reserve1.Value = secondary.Reserve;
+            }
+            else
+            {
+                magazine1.Value = 0;
+                reserve1.Value = 0;
+            }
+
+            activeSlot.Value = 0;
             reloading.Value = false;
             serverAmmoReady = true;
             return;
@@ -178,11 +273,15 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         if (reloading.Value && Time.time >= serverReloadEndsAt)
         {
-            ActiveWeapon weapon = GetWeapon();
-            int needed = weapon.Magazine - magazine.Value;
-            int taken = Mathf.Min(needed, reserve.Value);
-            magazine.Value += taken;
-            reserve.Value -= taken;
+            int slot = activeSlot.Value;
+            ActiveWeapon weapon = GetWeapon(slot);
+            NetworkVariable<int> mag = MagazineVar(slot);
+            NetworkVariable<int> res = ReserveVar(slot);
+
+            int needed = weapon.Magazine - mag.Value;
+            int taken = Mathf.Min(needed, res.Value);
+            mag.Value += taken;
+            res.Value -= taken;
             reloading.Value = false;
         }
     }
@@ -192,8 +291,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (!serverAmmoReady || reloading.Value)
             return;
 
-        ActiveWeapon weapon = GetWeapon();
-        if (magazine.Value >= weapon.Magazine || reserve.Value <= 0)
+        int slot = activeSlot.Value;
+        ActiveWeapon weapon = GetWeapon(slot);
+        if (MagazineVar(slot).Value >= weapon.Magazine || ReserveVar(slot).Value <= 0)
             return;
 
         reloading.Value = true;
@@ -209,7 +309,42 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         ServerStartReload();
     }
 
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable)]
+    private void SwitchWeaponRpc(int slot)
+    {
+        if (!IsServer || !IsSpawned || !serverAmmoReady)
+            return;
+
+        if (slot != 0 && slot != 1)
+            return;
+
+        if (slot == 1 && !HeroHasSecondary())
+            return;
+
+        if (activeSlot.Value == slot)
+            return;
+
+        activeSlot.Value = slot;
+        reloading.Value = false; // switching cancels a running reload
+        nextServerShotTime = Mathf.Max(nextServerShotTime, Time.time + EquipSeconds);
+    }
+
     // ----------------------------------------------------------------- owner input
+
+    private void OwnerSwitch(int slot)
+    {
+        if (slot == localSlot)
+            return;
+
+        if (slot == 1 && !HeroHasSecondary())
+            return;
+
+        localSlot = slot;
+        lastLocalSwitchTime = Time.time;
+        localReloadUntil = -10f;
+        nextLocalShotTime = Mathf.Max(nextLocalShotTime, Time.time + EquipSeconds);
+        SwitchWeaponRpc(slot);
+    }
 
     private void OwnerInput()
     {
@@ -223,15 +358,32 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (!MatchManager.CombatAllowed)
             return;
 
-        ActiveWeapon weapon = GetWeapon();
+        if (playerAbilities == null)
+            playerAbilities = GetComponent<PlayerAbilities>();
+
+        // Weapon switch: 1 / 2 or mouse wheel.
+        if (Keyboard.current.digit1Key.wasPressedThisFrame)
+            OwnerSwitch(0);
+        else if (Keyboard.current.digit2Key.wasPressedThisFrame)
+            OwnerSwitch(1);
+        else if (Mathf.Abs(Mouse.current.scroll.ReadValue().y) > 0.1f)
+            OwnerSwitch(localSlot == 0 ? 1 : 0);
+
+        ActiveWeapon weapon = GetWeapon(localSlot);
 
         if (Keyboard.current.rKey.wasPressedThisFrame)
             RequestReload(weapon);
 
+        // A held card (Soul Card) uses the mouse buttons for itself.
+        if (playerAbilities != null && playerAbilities.BlocksWeaponInput)
+            return;
+
+        bool altFire = weapon.AltFire == WeaponAltFire.ThrowAll && Mouse.current.rightButton.wasPressedThisFrame;
+
         // Automatic weapons fire while the button is held, others once per click.
-        bool wantsToFire = weapon.Automatic
+        bool wantsToFire = altFire || (weapon.Automatic
             ? Mouse.current.leftButton.isPressed
-            : Mouse.current.leftButton.wasPressedThisFrame;
+            : Mouse.current.leftButton.wasPressedThisFrame);
 
         if (!wantsToFire || Time.time < nextLocalShotTime)
             return;
@@ -239,7 +391,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (IsReloadingLocal)
             return;
 
-        if (predictedMagazine <= 0)
+        int slot = localSlot;
+        if (predictedMagazine[slot] <= 0)
         {
             // Empty: click and reload.
             if (Time.time >= nextDryClickTime)
@@ -256,28 +409,34 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (playerCamera == null)
             return;
 
-        nextLocalShotTime = Time.time + 1f / Mathf.Max(0.01f, weapon.Rate);
+        float rateMultiplier = playerAbilities != null ? playerAbilities.FireRateMultiplier : 1f;
+        float interval = altFire ? AltFireLockSeconds : 1f / (Mathf.Max(0.01f, weapon.Rate) * rateMultiplier);
+
+        nextLocalShotTime = Time.time + interval;
         lastLocalShotTime = Time.time;
-        predictedMagazine--;
+        predictedMagazine[slot] = altFire ? 0 : predictedMagazine[slot] - 1;
 
         // The shooter hears the shot immediately, without waiting for the server.
         WeaponAudio.PlayLocal(weapon.Sound);
+        NotifyModel(true);
 
-        FireRpc(playerCamera.transform.position, playerCamera.transform.forward);
+        FireRpc(playerCamera.transform.position, playerCamera.transform.forward, altFire);
 
         // Last bullet gone: the server starts the reload as well, show it right away.
-        if (predictedMagazine <= 0)
+        if (predictedMagazine[slot] <= 0)
             RequestReload(weapon);
     }
 
     private void RequestReload(ActiveWeapon weapon)
     {
-        if (IsReloadingLocal || predictedMagazine >= weapon.Magazine || reserve.Value <= 0)
+        int slot = localSlot;
+        if (IsReloadingLocal || predictedMagazine[slot] >= weapon.Magazine || ReserveVar(slot).Value <= 0)
             return;
 
         localReloadStart = Time.time;
         localReloadUntil = Time.time + weapon.ReloadSeconds + 0.1f;
         WeaponAudio.PlayReload();
+        NotifyModel(false);
         ReloadRpc();
     }
 
@@ -291,10 +450,24 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private void ShotFiredRpc(Vector3 position, WeaponSound sound)
     {
         WeaponAudio.PlayAt(position, sound);
+        NotifyModel(true);
+    }
+
+    /// <summary>Tells the hero model (if any) to play the fire / reload animation.</summary>
+    private void NotifyModel(bool fire)
+    {
+        HeroModelBinder binder = GetComponent<HeroModelBinder>();
+        if (binder == null)
+            return;
+
+        if (fire)
+            binder.NotifyFire();
+        else
+            binder.NotifyReload();
     }
 
     [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable)]
-    private void FireRpc(Vector3 shotOrigin, Vector3 shotDirection)
+    private void FireRpc(Vector3 shotOrigin, Vector3 shotDirection, bool altFire)
     {
         if (!IsServer || !IsSpawned || !serverAmmoReady)
             return;
@@ -313,25 +486,39 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (Vector3.Distance(shotOrigin, serverOrigin) > 4f)
             return;
 
-        ActiveWeapon weapon = GetWeapon();
+        int slot = activeSlot.Value;
+        ActiveWeapon weapon = GetWeapon(slot);
+        NetworkVariable<int> mag = MagazineVar(slot);
 
         // Reloading or empty: no shot (an empty magazine starts the reload).
         if (reloading.Value)
             return;
 
-        if (magazine.Value <= 0)
+        if (mag.Value <= 0)
         {
             ServerStartReload();
             return;
         }
 
+        bool throwAll = altFire && weapon.AltFire == WeaponAltFire.ThrowAll;
+
+        PlayerAbilities shooterAbilities = GetComponent<PlayerAbilities>();
+        float rateMultiplier = shooterAbilities != null ? shooterAbilities.FireRateMultiplier : 1f;
+
         // Automatic weapons get a little tolerance so network jitter does not eat shots.
-        float shotInterval = 1f / Mathf.Max(0.01f, weapon.Rate) * (weapon.Automatic ? 0.85f : 1f);
+        float shotInterval = throwAll
+            ? AltFireLockSeconds * 0.85f
+            : 1f / (Mathf.Max(0.01f, weapon.Rate) * rateMultiplier) * (weapon.Automatic ? 0.85f : 1f);
         if (Time.time < nextServerShotTime)
             return;
 
         nextServerShotTime = Time.time + shotInterval;
-        magazine.Value--;
+
+        int pellets = throwAll ? mag.Value : Mathf.Max(1, weapon.Pellets);
+        int pelletDamage = throwAll ? weapon.AltDamage : weapon.Damage;
+        float spread = throwAll ? (pellets > 1 ? weapon.AltSpreadDegrees : 0f) : weapon.SpreadDegrees;
+
+        mag.Value = throwAll ? 0 : mag.Value - 1;
         shotDirection.Normalize();
 
         // Everybody else hears the shot where the shooter stands.
@@ -341,7 +528,6 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         // Damage buffs: team buff from held capture zones x personal ability buff (1 = none).
         float damageMultiplier = shooterHealth != null ? CaptureZone.GetDamageMultiplier(shooterHealth.Team) : 1f;
-        PlayerAbilities shooterAbilities = GetComponent<PlayerAbilities>();
         if (shooterAbilities != null)
             damageMultiplier *= shooterAbilities.DamageMultiplier;
 
@@ -349,11 +535,10 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         List<NetworkPlayerHealth> targets = new List<NetworkPlayerHealth>();
         List<float> targetDamage = new List<float>();
 
-        int pellets = Mathf.Max(1, weapon.Pellets);
         for (int pellet = 0; pellet < pellets; pellet++)
         {
-            Vector3 direction = pellets > 1 || weapon.SpreadDegrees > 0f
-                ? ApplySpread(shotDirection, weapon.SpreadDegrees)
+            Vector3 direction = pellets > 1 || spread > 0f
+                ? ApplySpread(shotDirection, spread)
                 : shotDirection;
 
             NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth);
@@ -364,11 +549,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             if (index < 0)
             {
                 targets.Add(hit);
-                targetDamage.Add(weapon.Damage * damageMultiplier);
+                targetDamage.Add(pelletDamage * damageMultiplier);
             }
             else
             {
-                targetDamage[index] += weapon.Damage * damageMultiplier;
+                targetDamage[index] += pelletDamage * damageMultiplier;
             }
         }
 
@@ -385,6 +570,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
             // After a lethal hit the target object is despawned, so read what we need first.
             ulong victimClientId = targetHealth.OwnerClientId;
+            Vector3 victimPosition = targetHealth.transform.position;
 
             if (!targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated))
                 continue;
@@ -395,7 +581,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             {
                 anyKill = true;
                 if (LoadoutManager.Instance != null)
-                    LoadoutManager.Instance.ServerRegisterKill(OwnerClientId, victimClientId);
+                    LoadoutManager.Instance.ServerRegisterKill(OwnerClientId, victimClientId, victimPosition);
             }
         }
 
@@ -403,7 +589,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             ConfirmHitRpc(anyKill);
 
         // Last bullet fired: reload automatically.
-        if (magazine.Value <= 0)
+        if (mag.Value <= 0)
             ServerStartReload();
     }
 
@@ -512,14 +698,26 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 fontStyle = FontStyle.Bold,
                 richText = true
             };
+
+            weaponNameStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.LowerRight,
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                richText = true
+            };
         }
 
-        ActiveWeapon weapon = GetWeapon();
-        bool low = predictedMagazine <= Mathf.Max(1, weapon.Magazine / 4);
-        string color = predictedMagazine <= 0 ? "#ff3030" : low ? "#ffb020" : "#ffffff";
+        int slot = localSlot;
+        ActiveWeapon weapon = GetWeapon(slot);
+        int magazineNow = predictedMagazine[slot];
+        int reserveNow = ReserveVar(slot).Value;
+
+        bool low = magazineNow <= Mathf.Max(1, weapon.Magazine / 4);
+        string color = magazineNow <= 0 ? "#ff3030" : low ? "#ffb020" : "#ffffff";
 
         Rect area = new Rect(Screen.width - 330f, Screen.height - 130f, 310f, 60f);
-        GUI.Label(area, "<color=" + color + ">" + predictedMagazine + "</color>  <size=22>/ " + reserve.Value + "</size>", ammoStyle);
+        GUI.Label(area, "<color=" + color + ">" + magazineNow + "</color>  <size=22>/ " + reserveNow + "</size>", ammoStyle);
 
         string line;
         if (IsReloadingLocal)
@@ -527,11 +725,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             float progress = Mathf.Clamp01((Time.time - localReloadStart) / Mathf.Max(0.1f, weapon.ReloadSeconds));
             line = "RELOADING  " + Mathf.RoundToInt(progress * 100f) + "%";
         }
-        else if (predictedMagazine <= 0 && reserve.Value <= 0)
+        else if (magazineNow <= 0 && reserveNow <= 0)
         {
             line = "<color=#ff3030>NO AMMO</color>";
         }
-        else if (low && reserve.Value > 0)
+        else if (low && reserveNow > 0)
         {
             line = "<color=#ffb020>RELOAD [R]</color>";
         }
@@ -542,5 +740,42 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         if (line.Length > 0)
             GUI.Label(new Rect(Screen.width - 330f, Screen.height - 72f, 310f, 26f), line, ammoSmallStyle);
+
+        DrawWeaponList(slot, weapon);
+    }
+
+    /// <summary>Weapon names above the ammo counter (only for heroes with two weapons).</summary>
+    private void DrawWeaponList(int slot, ActiveWeapon weapon)
+    {
+        NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
+        if (health == null || !health.HeroApplied)
+            return;
+
+        HeroDefinition hero = HeroCatalog.Get(health.HeroId);
+        if (!hero.HasSecondaryWeapon)
+            return;
+
+        string first = FormatWeaponName("1", hero.Weapon.Name, slot == 0);
+        string second = FormatWeaponName("2", hero.SecondaryWeapon.Name, slot == 1);
+
+        GUI.Label(
+            new Rect(Screen.width - 430f, Screen.height - 158f, 410f, 22f),
+            first + "    " + second,
+            weaponNameStyle);
+
+        if (weapon.AltFire == WeaponAltFire.ThrowAll)
+        {
+            GUI.Label(
+                new Rect(Screen.width - 430f, Screen.height - 180f, 410f, 22f),
+                "<color=#b0b0b0>RIGHT CLICK: THROW ALL</color>",
+                weaponNameStyle);
+        }
+    }
+
+    private static string FormatWeaponName(string key, string weaponName, bool active)
+    {
+        return active
+            ? "<color=#ffffff>[" + key + "] " + weaponName + "</color>"
+            : "<color=#808080>[" + key + "] " + weaponName + "</color>";
     }
 }

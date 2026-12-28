@@ -20,7 +20,29 @@ public abstract class AbilityDefinition
 
     public virtual int MaxCharges => 1;
 
+    /// <summary>
+    /// True for abilities that do not use charges or the server activation (e.g. a passive that
+    /// the owner operates on its own). The key press calls OwnerPressed on the owning client.
+    /// </summary>
+    public virtual bool SelfManaged => false;
+
+    /// <summary>
+    /// Server only, checked BEFORE a charge is spent. Return false when the ability has nothing to
+    /// do right now (no target, no room to teleport) so the player keeps the charge.
+    /// </summary>
+    public virtual bool ServerCanActivate(PlayerAbilities user) => true;
+
     public abstract void ServerActivate(PlayerAbilities user);
+
+    /// <summary>Owner side: the key of a SelfManaged ability was pressed.</summary>
+    public virtual void OwnerPressed(PlayerAbilities user)
+    {
+    }
+
+    /// <summary>Server only: the user of this kit just killed somebody (victim position given).</summary>
+    public virtual void ServerOnKill(PlayerAbilities user, Vector3 victimPosition)
+    {
+    }
 }
 
 // ===================================================================== movement
@@ -164,7 +186,114 @@ public sealed class SonarAbility : AbilityDefinition
     }
 }
 
+// ============================================================== CARDTRICK kit
+
+/// <summary>Homing card on an enemy in front of you: it pops open into 3-5 razor cards.</summary>
+public sealed class DeadMansHandAbility : AbilityDefinition
+{
+    public const float Range = 45f;
+    public const float AimConeDegrees = 22f;
+
+    public override string DisplayName => "DEAD MAN'S HAND";
+    public override string Description => "Homing card: 3-5 razor cards, 15-30 dmg";
+    public override int Cost => 200;
+    public override int DefaultCharges => 1;
+    public override int MaxCharges => 2;
+
+    public override bool ServerCanActivate(PlayerAbilities user)
+    {
+        return user.ServerFindDeadMansTarget(Range, AimConeDegrees);
+    }
+
+    public override void ServerActivate(PlayerAbilities user)
+    {
+        user.ServerDeadMansHand();
+    }
+}
+
+/// <summary>
+/// Passive-like: every kill drops a card above the corpse. The card is pulled in when Cardtrick is
+/// near, waits at the side of the screen for 10 s, and E takes it in hand. Right click switches
+/// between HEAL and BUFF, left click uses the chosen effect. Needs no charges and costs nothing.
+/// </summary>
+public sealed class SoulCardAbility : AbilityDefinition
+{
+    public const int HealAmount = 70;
+    public const float BuffSeconds = 6f;
+    public const float DamageBuff = 1.3f;
+    public const float SpeedBuff = 1.15f;
+    public const float FireRateBuff = 1.2f;
+
+    public override string DisplayName => "SOUL CARD";
+    public override string Description => "Kills drop a card: heal 70 HP or buff for 6 s";
+    public override int Cost => 0;
+    public override int DefaultCharges => 0;
+    public override int MaxCharges => 0;
+    public override bool SelfManaged => true;
+
+    public override void ServerActivate(PlayerAbilities user)
+    {
+        // Never called: the owner handles the card (see OwnerPressed), the server only validates.
+    }
+
+    public override void OwnerPressed(PlayerAbilities user)
+    {
+        user.OwnerToggleSoulCard();
+    }
+
+    public override void ServerOnKill(PlayerAbilities user, Vector3 victimPosition)
+    {
+        user.ServerSpawnSoulCard(victimPosition);
+    }
+}
+
+/// <summary>Throws a card ahead and teleports to it in a swirl of cards.</summary>
+public sealed class ShadowShuffleAbility : AbilityDefinition
+{
+    public const float MaxDistance = 14f;
+
+    public override string DisplayName => "SHADOW SHUFFLE";
+    public override string Description => "Throw a card and teleport to it";
+    public override int Cost => 150;
+    public override int DefaultCharges => 1;
+    public override int MaxCharges => 2;
+
+    public override bool ServerCanActivate(PlayerAbilities user)
+    {
+        return user.ServerFindShuffleDestination(MaxDistance);
+    }
+
+    public override void ServerActivate(PlayerAbilities user)
+    {
+        user.ServerShadowShuffle();
+    }
+}
+
 // ================================================================== ultimates
+
+/// <summary>
+/// Ultimate: all in. Every enemy close to the user is pulled into a card-table arena together with
+/// the user for a short duel. When it ends (time, or one side is gone) everybody who is still
+/// alive returns to the spot where the ultimate was used.
+/// </summary>
+public sealed class HouseOfCardsUltimate : AbilityDefinition
+{
+    public const float Radius = 14f;
+    public const float DuelSeconds = 12f;
+
+    public override string DisplayName => "HOUSE OF CARDS";
+    public override string Description => "Pull enemies within 14 m into a 12 s card duel";
+
+    public override bool ServerCanActivate(PlayerAbilities user)
+    {
+        return HouseOfCards.ServerCanBegin(user, Radius);
+    }
+
+    public override void ServerActivate(PlayerAbilities user)
+    {
+        HouseOfCards.ServerBegin(user, Radius, DuelSeconds);
+    }
+}
 
 /// <summary>Ultimate: speed and damage boost plus a little healing.</summary>
 public sealed class OverdriveUltimate : AbilityDefinition

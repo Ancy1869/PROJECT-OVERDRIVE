@@ -8,7 +8,7 @@ using UnityEngine;
 /// The component creates itself automatically (no scene or prefab changes needed).
 /// Placeholder sounds are synthesized at runtime. To replace them with real audio,
 /// drop AudioClips into any Resources folder:
-///   Resources/Feedback/Shot_Rifle, Resources/Feedback/Shot_Smg, Resources/Feedback/Shot_Cannon,
+///   Resources/Feedback/Shot_Rifle, Shot_Smg, Shot_Cannon, Shot_Shotgun, Shot_Sniper, Shot_Card,
 ///   Resources/Feedback/Weapon_Dry, Resources/Feedback/Weapon_Reload
 /// </summary>
 public sealed class WeaponAudio : MonoBehaviour
@@ -16,7 +16,7 @@ public sealed class WeaponAudio : MonoBehaviour
     private static WeaponAudio instance;
 
     private AudioSource localSource;
-    private readonly AudioClip[] clips = new AudioClip[5];
+    private readonly AudioClip[] clips = new AudioClip[6];
     private AudioClip dryClip;
     private AudioClip reloadClip;
 
@@ -98,6 +98,7 @@ public sealed class WeaponAudio : MonoBehaviour
         clips[(int)WeaponSound.Cannon] = Resources.Load<AudioClip>("Feedback/Shot_Cannon") ?? SynthCannon(rate);
         clips[(int)WeaponSound.Shotgun] = Resources.Load<AudioClip>("Feedback/Shot_Shotgun") ?? SynthShotgun(rate);
         clips[(int)WeaponSound.Sniper] = Resources.Load<AudioClip>("Feedback/Shot_Sniper") ?? SynthSniper(rate);
+        clips[(int)WeaponSound.Card] = Resources.Load<AudioClip>("Feedback/Shot_Card") ?? SynthCard(rate);
         dryClip = Resources.Load<AudioClip>("Feedback/Weapon_Dry") ?? SynthDry(rate);
         reloadClip = Resources.Load<AudioClip>("Feedback/Weapon_Reload") ?? SynthReload(rate);
     }
@@ -189,6 +190,24 @@ public sealed class WeaponAudio : MonoBehaviour
             float crack = Mathf.Sin(2f * Mathf.PI * (900f * t - 2500f * t * t)) * Mathf.Exp(-t * 40f);
             float tail = Mathf.Sin(2f * Mathf.PI * (110f * t)) * Mathf.Exp(-t * 6f);
             return noise * 0.7f + crack * 0.5f + tail * 0.5f;
+        });
+    }
+
+    // Thrown card: airy flick (short rising swish) with a thin high whistle.
+    private static AudioClip SynthCard(int rate)
+    {
+        System.Random rng = new System.Random(17);
+        float previousNoise = 0f;
+        return Synth("ShotCard", 0.16f, rate, t =>
+        {
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            float highPassed = noise - previousNoise * 0.85f;
+            previousNoise = noise;
+
+            float attack = Mathf.Clamp01(t / 0.015f);
+            float swish = highPassed * attack * Mathf.Exp(-t * 24f) * 0.45f;
+            float whistle = Mathf.Sin(2f * Mathf.PI * (2600f * t - 5000f * t * t)) * attack * Mathf.Exp(-t * 30f) * 0.25f;
+            return swish + whistle;
         });
     }
 

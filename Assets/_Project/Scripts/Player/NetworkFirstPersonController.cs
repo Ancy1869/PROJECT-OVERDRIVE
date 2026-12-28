@@ -41,6 +41,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private NetworkPlayerHealth health;
     private PlayerAbilities abilities;
+    private NetworkTransform networkTransform;
 
     private Vector2 moveInput;
     private bool jumpRequested;
@@ -64,6 +65,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         health = GetComponent<NetworkPlayerHealth>();
         abilities = GetComponent<PlayerAbilities>();
+        networkTransform = GetComponent<NetworkTransform>();
     }
 
     public override void OnNetworkSpawn()
@@ -144,6 +146,39 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         impulseVelocity += horizontalVelocity;
         verticalVelocity = upVelocity;
         lastGroundedTime = -100f;
+    }
+
+    /// <summary>
+    /// Owner only (called through PlayerAbilities): instantly moves the player, e.g. Shadow Shuffle
+    /// or the trip into / out of the House of Cards arena. Other machines see a jump, not a slide.
+    /// </summary>
+    public void TeleportTo(Vector3 position, bool setYaw, float yaw)
+    {
+        if (characterController == null)
+            return;
+
+        // A CharacterController overrides transform.position changes unless it is switched off.
+        characterController.enabled = false;
+        transform.position = position;
+
+        if (setYaw)
+        {
+            localYaw = yaw;
+            localPitch = 0f;
+        }
+
+        transform.rotation = Quaternion.Euler(0f, localYaw, 0f);
+        characterController.enabled = true;
+
+        verticalVelocity = 0f;
+        impulseVelocity = Vector3.zero;
+        lastGroundedTime = -100f;
+
+        // Owner-authoritative NetworkTransform: tell everybody this is a teleport (no interpolation).
+        if (networkTransform != null && IsOwner)
+            networkTransform.Teleport(position, transform.rotation, transform.localScale);
+
+        UpdateLocalCamera();
     }
 
     private void QueueJump()
