@@ -38,6 +38,12 @@ public readonly struct WeaponStats
     public readonly int AltDamage;         // per projectile of the alt fire
     public readonly float AltSpreadDegrees;
 
+    /// <summary>Extra cone half angle while running at full speed (0 = accurate while moving).</summary>
+    public readonly float MoveSpreadDegrees;
+
+    /// <summary>Extra cone half angle while in the air (jumping / falling), added on top.</summary>
+    public readonly float AirSpreadDegrees;
+
     public WeaponStats(
         string name,
         int damage,
@@ -52,7 +58,9 @@ public readonly struct WeaponStats
         float spreadDegrees = 0f,
         WeaponAltFire altFire = WeaponAltFire.None,
         int altDamage = 0,
-        float altSpreadDegrees = 0f)
+        float altSpreadDegrees = 0f,
+        float moveSpreadDegrees = 0f,
+        float airSpreadDegrees = 0f)
     {
         Name = name;
         Damage = damage;
@@ -68,6 +76,8 @@ public readonly struct WeaponStats
         AltFire = altFire;
         AltDamage = altDamage;
         AltSpreadDegrees = altSpreadDegrees;
+        MoveSpreadDegrees = moveSpreadDegrees;
+        AirSpreadDegrees = airSpreadDegrees;
     }
 }
 
@@ -195,13 +205,16 @@ public static class HeroCatalog
             new OverwatchUltimate()),
 
         // Card magician. Slots: Q Dead Man's Hand, E Soul Card, C Shadow Shuffle, X House of Cards.
-        // Weapons: 1 Rapid Deal (card SMG), 2 Razor Cards (throwing cards, right click = throw all).
+        // Weapons: 1 Rapid Deal (card SMG, inaccurate while running or jumping), 2 Razor Cards
+        // (throwing cards like Jett's knives: always accurate, right click = throw all).
         new HeroDefinition(
             "CARDTRICK", "TRICKSTER",
             "Card magician. Sprays cards, teleports and gambles it all.",
             new Color(0.95f, 0.22f, 0.35f),
             90, 1.05f,
-            new WeaponStats("RAPID DEAL", 11, 10f, 50f, true, WeaponSound.Smg, 30, 90, 1.9f, 1, 1.5f),
+            new WeaponStats(
+                "RAPID DEAL", 11, 10f, 50f, true, WeaponSound.Smg, 30, 90, 1.9f,
+                1, 0.4f, WeaponAltFire.None, 0, 0f, 3.2f, 2.8f),
             new AbilityDefinition[] { new DeadMansHandAbility(), new SoulCardAbility(), new ShadowShuffleAbility() },
             new HouseOfCardsUltimate(),
             new WeaponStats(

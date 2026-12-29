@@ -27,6 +27,12 @@ public abstract class AbilityDefinition
     public virtual bool SelfManaged => false;
 
     /// <summary>
+    /// True (default): the hero's voice line for this slot is spoken when the ability is used.
+    /// False: the ability decides itself when to speak (Dead Man's Hand only talks on a kill).
+    /// </summary>
+    public virtual bool VoiceOnCast => true;
+
+    /// <summary>
     /// Server only, checked BEFORE a charge is spent. Return false when the ability has nothing to
     /// do right now (no target, no room to teleport) so the player keeps the charge.
     /// </summary>
@@ -188,17 +194,22 @@ public sealed class SonarAbility : AbilityDefinition
 
 // ============================================================== CARDTRICK kit
 
-/// <summary>Homing card on an enemy in front of you: it pops open into 3-5 razor cards.</summary>
+/// <summary>
+/// Homing card on an enemy in front of you. It pops at the head into 3-5 razor cards that bounce
+/// off the victim and fly back onto him (2 hits each, 18-30 damage). They can be shot down.
+/// The voice line is only spoken when the cards finish the victim.
+/// </summary>
 public sealed class DeadMansHandAbility : AbilityDefinition
 {
     public const float Range = 45f;
     public const float AimConeDegrees = 22f;
 
     public override string DisplayName => "DEAD MAN'S HAND";
-    public override string Description => "Homing card: 3-5 razor cards, 15-30 dmg";
+    public override string Description => "Homing card pops into 3-5 cards: shoot them down";
     public override int Cost => 200;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;
+    public override bool VoiceOnCast => false;
 
     public override bool ServerCanActivate(PlayerAbilities user)
     {
@@ -247,13 +258,16 @@ public sealed class SoulCardAbility : AbilityDefinition
     }
 }
 
-/// <summary>Throws a card ahead and teleports to it in a swirl of cards.</summary>
+/// <summary>
+/// Throws a card high into the air where you aim, waits a moment and then pulls you to it in a
+/// swirl of cards.
+/// </summary>
 public sealed class ShadowShuffleAbility : AbilityDefinition
 {
     public const float MaxDistance = 14f;
 
     public override string DisplayName => "SHADOW SHUFFLE";
-    public override string Description => "Throw a card and teleport to it";
+    public override string Description => "Throw a card, then get pulled to it";
     public override int Cost => 150;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;

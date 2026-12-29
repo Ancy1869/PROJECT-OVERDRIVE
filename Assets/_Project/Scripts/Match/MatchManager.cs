@@ -363,6 +363,7 @@ public sealed class MatchManager : NetworkBehaviour
     private void ResetToWaiting()
     {
         HouseOfCards.ServerAbortAll();
+        DeadMansHandServer.AbortAll();
         selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
@@ -390,6 +391,7 @@ public sealed class MatchManager : NetworkBehaviour
     private void BeginHeroSelect()
     {
         HouseOfCards.ServerAbortAll();
+        DeadMansHandServer.AbortAll();
         StopAllPending();
         deathsThisRound.Clear();
         alive.Clear();
@@ -625,6 +627,7 @@ public sealed class MatchManager : NetworkBehaviour
     private void StartRound()
     {
         HouseOfCards.ServerAbortAll();
+        DeadMansHandServer.AbortAll();
         StopAllPending();
         deathsThisRound.Clear();
         alive.Clear();

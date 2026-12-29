@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
@@ -23,6 +22,11 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private const float SoulPullRadius = 7f;
     private const float SoulDropLifetime = 14f;
     private const float SoulCardHoldSeconds = 10f;
+
+    // ---- Shadow Shuffle tuning: throw the card, it hangs in the air, then the player is pulled to it
+    private const float ShuffleCardSpeed = 40f;        // m/s of the thrown card
+    private const float ShuffleHoverSeconds = 0.4f;    // how long the card hangs before it pulls
+    private const float ShufflePullSpeed = 55f;        // m/s of the pull
 
     public static PlayerAbilities Local { get; private set; }
 
@@ -54,6 +58,11 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private NetworkPlayerHealth pendingDeadManTarget;
     private Vector3 pendingShuffleDestination;
     private static readonly Collider[] overlapBuffer = new Collider[16];
+
+    // ---- server-side Shadow Shuffle: the card is in the air, the pull follows after a short wait
+    private bool shufflePending;
+    private float shufflePullAt;
+    private Vector3 shuffleDestination;
 
     // ---- server-side Soul Card state
     private struct SoulDrop
@@ -219,7 +228,10 @@ public sealed class PlayerAbilities : NetworkBehaviour
             return;
 
         if (IsServer)
+        {
             ServerUpdateSoulCards();
+            ServerUpdateShuffle();
+        }
 
         if (!IsOwner || Keyboard.current == null)
             return;
@@ -306,7 +318,11 @@ public sealed class PlayerAbilities : NetworkBehaviour
             return;
 
         ability.ServerActivate(this);
-        ServerSay(VoiceLineSet.ForSlot(slot));
+
+        // Some abilities speak later, only when they succeed (Dead Man's Hand: on a kill).
+        if (ability.VoiceOnCast)
+            ServerSay(VoiceLineSet.ForSlot(slot));
+
         AbilityUsedRpc(slot);
     }
 
@@ -776,28 +792,78 @@ public sealed class PlayerAbilities : NetworkBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Throws the card high into the air at the destination. It hangs there for a moment; then
+    /// ServerUpdateShuffle pulls the player to it (like Hush: throw, wait, get pulled).
+    /// </summary>
     public void ServerShadowShuffle()
     {
         if (!IsServer)
             return;
 
-        Vector3 from = transform.position;
         Vector3 to = pendingShuffleDestination;
+        pendingShuffleDestination = Vector3.zero;
         if (to == Vector3.zero)
             return;
 
-        ShadowShuffleFxRpc(from, to);
+        GetAim(out Vector3 origin, out Vector3 direction);
+        Vector3 hand = origin + direction * 0.4f - Vector3.up * 0.2f;
 
-        // Keep looking where we looked: only the position changes.
-        TeleportRpc(to, false, 0f);
+        // The card hangs where the player's eyes will be after the pull.
+        Vector3 cardPoint = to + Vector3.up * EyeHeight;
+        float throwSeconds = Mathf.Clamp(Vector3.Distance(hand, cardPoint) / ShuffleCardSpeed, 0.12f, 0.4f);
+
+        shuffleDestination = to;
+        shufflePullAt = Time.time + throwSeconds + ShuffleHoverSeconds;
+        shufflePending = true;
+
+        ShadowShuffleThrowFxRpc(hand, cardPoint, throwSeconds, ShuffleHoverSeconds);
     }
 
-    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Unreliable)]
-    private void ShadowShuffleFxRpc(Vector3 from, Vector3 to)
+    /// <summary>Server only (every frame): when the card has hung long enough, the pull starts.</summary>
+    private void ServerUpdateShuffle()
+    {
+        if (!shufflePending || Time.time < shufflePullAt)
+            return;
+
+        shufflePending = false;
+
+        NetworkPlayerHealth health = Health;
+        if (health == null || health.CurrentHealth <= 0 || !MatchManager.CombatAllowed)
+            return;
+
+        // The player may have walked on meanwhile: pull from wherever they are now.
+        Vector3 from = transform.position;
+        Vector3 to = shuffleDestination;
+        float seconds = Mathf.Clamp(Vector3.Distance(from, to) / ShufflePullSpeed, 0.12f, 0.3f);
+
+        ShadowPullFxRpc(from, to);
+        ShadowPullRpc(to, seconds);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void ShadowShuffleThrowFxRpc(Vector3 hand, Vector3 cardPoint, float throwSeconds, float hoverSeconds)
+    {
+        CardFx.ThrowMarker(hand, cardPoint, throwSeconds, hoverSeconds);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void ShadowPullFxRpc(Vector3 from, Vector3 to)
     {
         CardFx.Swirl(from);
+        CardFx.Burst(to + Vector3.up * EyeHeight, 6, 4f);
         CardFx.Swirl(to);
-        CardFx.Flight(from, to, 0.12f);
+    }
+
+    /// <summary>The owner moves itself: the server only says where to and how fast.</summary>
+    [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
+    private void ShadowPullRpc(Vector3 destination, float seconds)
+    {
+        dashTimeLeft = 0f;
+
+        NetworkFirstPersonController controller = GetComponent<NetworkFirstPersonController>();
+        if (controller != null)
+            controller.PullTo(destination, seconds);
     }
 
     // ==================================================== CARDTRICK: Dead Man's Hand
@@ -877,6 +943,10 @@ public sealed class PlayerAbilities : NetworkBehaviour
         return !found || nearestHealth == target;
     }
 
+    /// <summary>
+    /// The homing card flies to the victim's head, pops, and a swarm of razor cards bounces off the
+    /// victim and flies back onto him (see DeadMansHandCards.cs). The cards can be shot down.
+    /// </summary>
     public void ServerDeadMansHand()
     {
         if (!IsServer)
@@ -900,57 +970,66 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (self != null)
             damageMultiplier *= CaptureZone.GetDamageMultiplier(self.Team);
 
-        DeadMansHandFxRpc(target.NetworkObjectId, hand, travelSeconds, cards);
+        // The cards pop out when the homing card arrives. From then on the server owns them: it
+        // applies the damage when a card comes back and lets shots destroy cards. The swarm keeps
+        // going even if the thrower dies meanwhile.
+        int swarmId = DeadMansHandServer.Begin(this, target, cards, travelSeconds, damageMultiplier, out int seed);
+        if (swarmId == 0)
+            return;
 
-        // The card keeps flying even if the thrower dies meanwhile, so the effect runs on the
-        // NetworkManager and only remembers the thrower's client id.
-        NetworkManager.StartCoroutine(
-            DeadMansHandRoutine(NetworkManager, OwnerClientId, target, travelSeconds, cards, damageMultiplier));
+        DeadMansHandFxRpc(target.NetworkObjectId, hand, travelSeconds, cards, swarmId, seed);
     }
 
-    private static IEnumerator DeadMansHandRoutine(
-        NetworkManager manager,
-        ulong attackerClientId,
-        NetworkPlayerHealth target,
-        float travelSeconds,
-        int cards,
-        float damageMultiplier)
+    /// <summary>
+    /// Server only: one returning card of a Dead Man's Hand swarm hits the target. True if that
+    /// killed the target. The ability's voice line is only spoken on a kill, and it goes first so it
+    /// wins over the generic kill line.
+    /// </summary>
+    public static bool ServerDeadMansDamage(ulong attackerClientId, NetworkPlayerHealth target, int damage)
     {
-        yield return new WaitForSeconds(travelSeconds);
+        if (target == null || !target.IsSpawned)
+            return false;
 
-        for (int i = 0; i < cards; i++)
+        // After a lethal hit the target object is despawned, so read what we need first.
+        ulong victimClientId = target.OwnerClientId;
+        Vector3 victimPosition = target.transform.position;
+
+        if (!target.TryApplyDamage(damage, out bool killed))
+            return false;
+
+        PlayerAbilities attacker = FindFor(attackerClientId);
+        if (attacker != null)
+            attacker.AbilityHitRpc(killed);
+
+        if (killed)
         {
-            if (manager == null || !manager.IsListening || target == null || !target.IsSpawned || target.CurrentHealth <= 0)
-                yield break;
+            if (attacker != null)
+                attacker.ServerSay(VoiceEvent.Ability0);
 
-            // 5-6 damage per card: 3-5 cards = 15-30 damage in total.
-            int damage = Mathf.Max(1, Mathf.RoundToInt(Random.Range(5, 7) * damageMultiplier));
-
-            // After a lethal hit the target object is despawned, so read what we need first.
-            ulong victimClientId = target.OwnerClientId;
-            Vector3 victimPosition = target.transform.position;
-
-            if (target.TryApplyDamage(damage, out bool killed))
-            {
-                PlayerAbilities attacker = FindFor(attackerClientId);
-                if (attacker != null)
-                    attacker.AbilityHitRpc(killed);
-
-                if (killed)
-                {
-                    if (LoadoutManager.Instance != null)
-                        LoadoutManager.Instance.ServerRegisterKill(attackerClientId, victimClientId, victimPosition);
-
-                    yield break;
-                }
-            }
-
-            yield return new WaitForSeconds(0.12f);
+            if (LoadoutManager.Instance != null)
+                LoadoutManager.Instance.ServerRegisterKill(attackerClientId, victimClientId, victimPosition);
         }
+
+        return killed;
     }
 
-    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Unreliable)]
-    private void DeadMansHandFxRpc(ulong targetObjectId, Vector3 from, float travelSeconds, int cardCount)
+    /// <summary>Server only: tells everybody that one card of a swarm was shot down.</summary>
+    public void ServerSendCardShot(int swarmId, int cardIndex)
+    {
+        if (!IsServer)
+            return;
+
+        DeadMansCardShotRpc(swarmId, cardIndex);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void DeadMansCardShotRpc(int swarmId, int cardIndex)
+    {
+        DeadMansSwarmView.CardShot(swarmId, cardIndex);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void DeadMansHandFxRpc(ulong targetObjectId, Vector3 from, float travelSeconds, int cardCount, int swarmId, int seed)
     {
         Transform targetTransform = null;
         if (NetworkManager != null && NetworkManager.SpawnManager != null
@@ -960,14 +1039,7 @@ public sealed class PlayerAbilities : NetworkBehaviour
             targetTransform = targetObject.transform;
         }
 
-        Vector3 headOffset = Vector3.up * 0.6f;
-        Vector3 fallback = from;
-
-        CardFx.HomingFlight(from, targetTransform, headOffset, travelSeconds, () =>
-        {
-            Vector3 pop = targetTransform != null ? targetTransform.position + headOffset : fallback;
-            CardFx.Burst(pop, cardCount + 3, 5f);
-        });
+        DeadMansSwarmView.PlayCast(from, targetTransform, travelSeconds, cardCount, swarmId, seed);
     }
 
     // ========================================================== CARDTRICK: Soul Card

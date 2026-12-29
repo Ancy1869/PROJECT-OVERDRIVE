@@ -47,6 +47,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         public WeaponAltFire AltFire;
         public int AltDamage;
         public float AltSpreadDegrees;
+        public float MoveSpreadDegrees;
+        public float AirSpreadDegrees;
     }
 
     // ---- server owned state (readable by everybody, only the server writes)
@@ -61,6 +63,16 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private float nextServerShotTime;
     private bool serverAmmoReady;
     private float serverReloadEndsAt;
+
+    // ---- server side: how fast the shooter moves, estimated from the replicated position
+    // (the movement itself is owner-authoritative, so the server never sees the real input).
+    private Vector3 lastTrackedPosition;
+    private bool trackedOnce;
+    private float serverPlanarSpeed;
+    private float serverAirborneUntil;
+
+    // ---- owner side: crosshair opening (degrees), follows the current weapon spread
+    private float crosshairSpread;
 
     // ---- owner side prediction
     private int localSlot;
@@ -124,7 +136,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             SpreadDegrees = 0f,
             AltFire = WeaponAltFire.None,
             AltDamage = 0,
-            AltSpreadDegrees = 0f
+            AltSpreadDegrees = 0f,
+            MoveSpreadDegrees = 0f,
+            AirSpreadDegrees = 0f
         };
 
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
@@ -146,6 +160,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         weapon.AltFire = stats.AltFire;
         weapon.AltDamage = stats.AltDamage;
         weapon.AltSpreadDegrees = stats.AltSpreadDegrees;
+        weapon.MoveSpreadDegrees = stats.MoveSpreadDegrees;
+        weapon.AirSpreadDegrees = stats.AirSpreadDegrees;
         return weapon;
     }
 
@@ -225,7 +241,10 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             return;
 
         if (IsServer)
+        {
             ServerUpdateAmmo();
+            ServerTrackMovement();
+        }
 
         if (IsOwner)
         {
@@ -234,7 +253,90 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 localSlot = activeSlot.Value;
 
             OwnerInput();
+            UpdateCrosshair();
         }
+    }
+
+    // ------------------------------------------------------------------ movement spread
+
+    /// <summary>Server only: speed of the shooter, smoothed over ~70 ms.</summary>
+    private void ServerTrackMovement()
+    {
+        float deltaTime = Time.deltaTime;
+        if (deltaTime <= 0f)
+            return;
+
+        Vector3 position = transform.position;
+        if (!trackedOnce)
+        {
+            lastTrackedPosition = position;
+            trackedOnce = true;
+            return;
+        }
+
+        Vector3 delta = position - lastTrackedPosition;
+        lastTrackedPosition = position;
+
+        // A teleport or a respawn is not running: ignore jumps of more than 2 m in one frame.
+        if (delta.sqrMagnitude > 4f)
+        {
+            serverPlanarSpeed = 0f;
+            return;
+        }
+
+        float planar = new Vector2(delta.x, delta.z).magnitude / deltaTime;
+        float vertical = delta.y / deltaTime;
+
+        float blend = 1f - Mathf.Exp(-14f * deltaTime);
+        serverPlanarSpeed = Mathf.Lerp(serverPlanarSpeed, planar, blend);
+
+        // Jumping or falling: stays "in the air" a moment longer so the apex of a jump
+        // (where the vertical speed is almost zero) does not give a free accurate shot.
+        if (Mathf.Abs(vertical) > 2f)
+            serverAirborneUntil = Time.time + 0.2f;
+    }
+
+    /// <summary>Server only: cone half angle of the next shot of this weapon.</summary>
+    private float ServerSpreadFor(ActiveWeapon weapon)
+    {
+        if (weapon.MoveSpreadDegrees <= 0f && weapon.AirSpreadDegrees <= 0f)
+            return weapon.SpreadDegrees;
+
+        NetworkFirstPersonController controller = GetComponent<NetworkFirstPersonController>();
+        float reference = controller != null ? controller.BaseMoveSpeed * 0.9f : 5f;
+        float moveFactor = Mathf.Clamp01(serverPlanarSpeed / Mathf.Max(0.1f, reference));
+
+        return ComputeSpread(weapon, moveFactor, Time.time < serverAirborneUntil);
+    }
+
+    private static float ComputeSpread(ActiveWeapon weapon, float moveFactor, bool airborne)
+    {
+        float spread = weapon.SpreadDegrees + weapon.MoveSpreadDegrees * moveFactor;
+        if (airborne)
+            spread += weapon.AirSpreadDegrees;
+
+        return spread;
+    }
+
+    /// <summary>Owner side: spread of the weapon in hand for the crosshair (uses the real movement).</summary>
+    private float LocalSpreadDegrees(ActiveWeapon weapon)
+    {
+        NetworkFirstPersonController controller = GetComponent<NetworkFirstPersonController>();
+        if (controller == null)
+            return weapon.SpreadDegrees;
+
+        float reference = controller.BaseMoveSpeed * 0.9f;
+        float moveFactor = Mathf.Clamp01(controller.PlanarSpeed / Mathf.Max(0.1f, reference));
+        return ComputeSpread(weapon, moveFactor, controller.IsAirborne);
+    }
+
+    private void UpdateCrosshair()
+    {
+        float target = LocalSpreadDegrees(GetWeapon(localSlot));
+
+        // Opens quickly, closes a little slower (the same feel as the shot spread).
+        float speed = target > crosshairSpread ? 60f : 30f;
+        crosshairSpread = Mathf.MoveTowards(crosshairSpread, target, speed * Time.deltaTime);
     }
 
     // ------------------------------------------------------------------ server ammo
@@ -516,7 +618,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         int pellets = throwAll ? mag.Value : Mathf.Max(1, weapon.Pellets);
         int pelletDamage = throwAll ? weapon.AltDamage : weapon.Damage;
-        float spread = throwAll ? (pellets > 1 ? weapon.AltSpreadDegrees : 0f) : weapon.SpreadDegrees;
+        // Throwing cards stay accurate; bullet weapons open up while running or jumping.
+        float spread = throwAll ? (pellets > 1 ? weapon.AltSpreadDegrees : 0f) : ServerSpreadFor(weapon);
 
         mag.Value = throwAll ? 0 : mag.Value - 1;
         shotDirection.Normalize();
@@ -535,13 +638,25 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         List<NetworkPlayerHealth> targets = new List<NetworkPlayerHealth>();
         List<float> targetDamage = new List<float>();
 
+        int shooterTeam = shooterHealth != null ? shooterHealth.Team : -1;
+        bool cardShot = false;
+
         for (int pellet = 0; pellet < pellets; pellet++)
         {
             Vector3 direction = pellets > 1 || spread > 0f
                 ? ApplySpread(shotDirection, spread)
                 : shotDirection;
 
-            NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth);
+            NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth, out float blockDistance);
+
+            // Dead Man's Hand cards can be shot down. A card in front of the first wall / player
+            // takes the pellet.
+            if (DeadMansHandServer.TryShootCard(shotOrigin, direction, blockDistance, shooterTeam))
+            {
+                cardShot = true;
+                continue;
+            }
+
             if (hit == null)
                 continue;
 
@@ -585,7 +700,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             }
         }
 
-        if (anyHit)
+        if (anyHit || cardShot)
             ConfirmHitRpc(anyKill);
 
         // Last bullet fired: reload automatically.
@@ -593,13 +708,19 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             ServerStartReload();
     }
 
-    /// <summary>Nearest enemy player hit by the ray (null for walls, friends and the shooter).</summary>
+    /// <summary>
+    /// Nearest enemy player hit by the ray (null for walls, friends and the shooter).
+    /// blockDistance is how far the ray got: the first wall or player in the way, or maxDistance.
+    /// </summary>
     private NetworkPlayerHealth RaycastTarget(
         Vector3 origin,
         Vector3 direction,
         float maxDistance,
-        NetworkPlayerHealth shooterHealth)
+        NetworkPlayerHealth shooterHealth,
+        out float blockDistance)
     {
+        blockDistance = maxDistance;
+
         RaycastHit[] hits = Physics.RaycastAll(
             origin,
             direction,
@@ -629,6 +750,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         if (!foundHit)
             return null;
+
+        blockDistance = nearestDistance;
 
         NetworkPlayerHealth targetHealth = nearestHit.collider.GetComponentInParent<NetworkPlayerHealth>();
         if (targetHealth == null || targetHealth == shooterHealth)
@@ -677,9 +800,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (!IsOwner || !IsSpawned || Cursor.lockState != CursorLockMode.Locked)
             return;
 
-        GUI.Label(
-            new Rect(Screen.width * 0.5f - 8f, Screen.height * 0.5f - 12f, 20f, 24f),
-            "+");
+        DrawCrosshair();
 
         if (ammoStyle == null)
         {
@@ -742,6 +863,46 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             GUI.Label(new Rect(Screen.width - 330f, Screen.height - 72f, 310f, 26f), line, ammoSmallStyle);
 
         DrawWeaponList(slot, weapon);
+    }
+
+    /// <summary>
+    /// Four ticks around the centre. The gap grows with the weapon spread, so the player sees how
+    /// inaccurate running or jumping makes the weapon (weapons without spread stay closed).
+    /// </summary>
+    private void DrawCrosshair()
+    {
+        float centerX = Screen.width * 0.5f;
+        float centerY = Screen.height * 0.5f;
+
+        Camera view = Camera.main;
+        float fieldOfView = view != null ? Mathf.Max(30f, view.fieldOfView) : 65f;
+        float pixelsPerDegree = Screen.height / fieldOfView;
+
+        float gap = 4f + crosshairSpread * pixelsPerDegree;
+        const float length = 9f;
+        const float thickness = 2f;
+
+        Color previous = GUI.color;
+
+        // Dark outline first, white tick on top: readable on any background.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float grow = pass == 0 ? 1f : 0f;
+            GUI.color = pass == 0 ? new Color(0f, 0f, 0f, 0.55f) : new Color(1f, 1f, 1f, 0.95f);
+
+            // up, down, left, right
+            DrawTick(centerX - thickness * 0.5f - grow, centerY - gap - length - grow, thickness + grow * 2f, length + grow * 2f);
+            DrawTick(centerX - thickness * 0.5f - grow, centerY + gap - grow, thickness + grow * 2f, length + grow * 2f);
+            DrawTick(centerX - gap - length - grow, centerY - thickness * 0.5f - grow, length + grow * 2f, thickness + grow * 2f);
+            DrawTick(centerX + gap - grow, centerY - thickness * 0.5f - grow, length + grow * 2f, thickness + grow * 2f);
+        }
+
+        GUI.color = previous;
+    }
+
+    private static void DrawTick(float x, float y, float width, float height)
+    {
+        GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
     }
 
     /// <summary>Weapon names above the ammo counter (only for heroes with two weapons).</summary>

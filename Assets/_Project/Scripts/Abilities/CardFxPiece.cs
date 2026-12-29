@@ -28,6 +28,7 @@ public sealed class CardFxPiece : MonoBehaviour
     public Vector3 TargetOffset;
     public Vector3 LastTargetPoint;
     public float Duration = 0.5f;
+    public float ArcHeight = 0.6f;     // how high the card swoops on its way
     public Action Arrived;
 
     // Hover
@@ -82,7 +83,7 @@ public sealed class CardFxPiece : MonoBehaviour
         float eased = t * t * (3f - 2f * t);
 
         Vector3 position = Vector3.Lerp(From, LastTargetPoint, eased);
-        position.y += Mathf.Sin(t * Mathf.PI) * 0.6f; // little arc, the card swoops in
+        position.y += Mathf.Sin(t * Mathf.PI) * ArcHeight; // arc: the card swoops in
         transform.position = position;
         transform.Rotate(Spin * Time.deltaTime, Space.Self);
 

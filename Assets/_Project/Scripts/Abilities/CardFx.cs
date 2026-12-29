@@ -71,18 +71,64 @@ public static class CardFx
         }
     }
 
-    /// <summary>One card flying in a straight line (the thrown card of Shadow Shuffle).</summary>
-    public static void Flight(Vector3 from, Vector3 to, float seconds)
+    /// <summary>
+    /// One card flying from a point to a point in an arc (the thrown card of Shadow Shuffle).
+    /// The callback runs when it arrives (the card is gone then; the caller may leave a marker).
+    /// </summary>
+    public static void Flight(Vector3 from, Vector3 to, float seconds, Action arrived = null, float arcHeight = 0.6f)
     {
         if (Application.isBatchMode)
+        {
+            if (arrived != null)
+                arrived();
+
             return;
+        }
 
         CardFxPiece piece = CreatePiece(from, CardWhite, CardRed, 0.5f);
         piece.PieceMode = CardFxPiece.Mode.Homing;
         piece.From = from;
         piece.LastTargetPoint = to;
         piece.Duration = Mathf.Max(0.05f, seconds);
+        piece.ArcHeight = arcHeight;
         piece.Spin = new Vector3(0f, 0f, 900f);
+        piece.Arrived = arrived;
+    }
+
+    /// <summary>
+    /// Shadow Shuffle: a card is thrown high into the air to a point, hangs there for a moment
+    /// and pops. (The callback lives here, not in the RPC method that calls this.)
+    /// </summary>
+    public static void ThrowMarker(Vector3 from, Vector3 to, float flightSeconds, float hoverSeconds)
+    {
+        Flight(from, to, flightSeconds, () => Marker(to, hoverSeconds), 1.4f);
+    }
+
+    /// <summary>
+    /// A card that hangs in the air for a moment and then pops: the marker Shadow Shuffle pulls
+    /// the player towards.
+    /// </summary>
+    public static void Marker(Vector3 position, float seconds)
+    {
+        if (Application.isBatchMode)
+            return;
+
+        CardFxPiece piece = CreatePiece(position, CardWhite, CardRed, 0.75f);
+        piece.PieceMode = CardFxPiece.Mode.Hover;
+        piece.Anchor = position;
+        UnityEngine.Object.Destroy(piece.gameObject, Mathf.Max(0.05f, seconds));
+    }
+
+    /// <summary>
+    /// A plain card object (no effect component, no collider) for effects that move their cards
+    /// themselves, like the Dead Man's Hand swarm. The caller destroys it.
+    /// </summary>
+    public static GameObject CreateLooseCard(bool red, float size)
+    {
+        if (Application.isBatchMode)
+            return null;
+
+        return CreateCard(CardWhite, red ? CardRed : CardBlack, size);
     }
 
     /// <summary>

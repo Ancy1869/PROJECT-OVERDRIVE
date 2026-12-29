@@ -53,6 +53,26 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private float localPitch;
     private bool cursorLocked;
 
+    // ---- pull (Shadow Shuffle): the owner is dragged to a point, ignoring input and gravity
+    private Vector3 pullTarget;
+    private float pullTimeLeft;
+    private float pullSpeed;
+    private int pullBlockedFrames;
+
+    private GUIStyle hintStyle;
+
+    /// <summary>Walking speed before hero and buff multipliers (m/s).</summary>
+    public float BaseMoveSpeed => moveSpeed;
+
+    /// <summary>Owner side: horizontal speed of the last movement step (m/s). Used for weapon spread.</summary>
+    public float PlanarSpeed { get; private set; }
+
+    /// <summary>Owner side: true while the character is jumping, falling or being pulled.</summary>
+    public bool IsAirborne { get; private set; }
+
+    /// <summary>Owner side: true while a Shadow Shuffle pull is dragging the player.</summary>
+    public bool IsPulling => pullTimeLeft > 0f;
+
     private void Awake()
     {
         characterController = GetComponent<CharacterController>();
@@ -66,6 +86,16 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         health = GetComponent<NetworkPlayerHealth>();
         abilities = GetComponent<PlayerAbilities>();
         networkTransform = GetComponent<NetworkTransform>();
+
+        // Movement is owner-authoritative. A player prefab that still has the NetworkTransform on
+        // "Server" authority would snap every client back to its spawn point (the host moves, the
+        // clients do not), so the mode is enforced here, before the object spawns, on every machine.
+        if (networkTransform != null && networkTransform.AuthorityMode != NetworkTransform.AuthorityModes.Owner)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE [Move]: the player prefab's NetworkTransform was not on Owner "
+                + "authority. Fixed at runtime; run Tools > PROJECT OVERDRIVE > Rebuild Test Setup to fix the prefab itself.");
+            networkTransform.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
+        }
     }
 
     public override void OnNetworkSpawn()
@@ -74,6 +104,10 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         if (IsOwner)
         {
+            Debug.Log("PROJECT OVERDRIVE [Move]: own player spawned (client " + OwnerClientId + ", host: " + IsServer
+                + ", authority: " + (networkTransform != null ? networkTransform.AuthorityMode.ToString() : "none")
+                + ", controller enabled: " + (characterController != null && characterController.enabled) + ")");
+
             SetPlayerRenderersVisible(false);
             CreateLocalCamera();
             SetCursorLocked(true);
@@ -114,6 +148,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             SetCursorLocked(false);
         else if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetCursorLocked(true);
+        else if (cursorLocked && Cursor.lockState != CursorLockMode.Locked
+            && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+            SetCursorLocked(true); // Unity dropped the lock (alt-tab to the other window): take it back
 
         if (!cursorLocked)
             return;
@@ -149,13 +186,85 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     }
 
     /// <summary>
-    /// Owner only (called through PlayerAbilities): instantly moves the player, e.g. Shadow Shuffle
-    /// or the trip into / out of the House of Cards arena. Other machines see a jump, not a slide.
+    /// Owner only (called through PlayerAbilities): drags the player to a point in a short time
+    /// (Shadow Shuffle). Input and gravity are ignored meanwhile; walls stop the pull because the
+    /// CharacterController still collides.
+    /// </summary>
+    public void PullTo(Vector3 destination, float seconds)
+    {
+        if (characterController == null)
+            return;
+
+        pullTarget = destination;
+        pullTimeLeft = Mathf.Max(0.05f, seconds);
+        pullSpeed = Mathf.Max(1f, Vector3.Distance(transform.position, destination) / pullTimeLeft);
+        pullBlockedFrames = 0;
+
+        verticalVelocity = 0f;
+        impulseVelocity = Vector3.zero;
+    }
+
+    private void SimulatePull(float deltaTime)
+    {
+        pullTimeLeft -= deltaTime;
+
+        Vector3 toTarget = pullTarget - transform.position;
+        float distance = toTarget.magnitude;
+
+        // Arrived, or the time ran out (small grace period for frame hitches).
+        if (distance < 0.25f || pullTimeLeft < -0.15f)
+        {
+            EndPull(toTarget);
+            return;
+        }
+
+        Vector3 step = toTarget / distance * Mathf.Min(distance, pullSpeed * deltaTime * 1.15f);
+        Vector3 before = transform.position;
+        characterController.Move(step);
+
+        // Stuck behind something solid: do not push against it for the whole pull.
+        float moved = (transform.position - before).magnitude;
+        if (moved < step.magnitude * 0.25f)
+        {
+            pullBlockedFrames++;
+            if (pullBlockedFrames >= 3)
+            {
+                EndPull(toTarget);
+                return;
+            }
+        }
+        else
+        {
+            pullBlockedFrames = 0;
+        }
+
+        verticalVelocity = 0f;
+        lastGroundedTime = Time.time;
+        PlanarSpeed = pullSpeed;
+        IsAirborne = true;
+    }
+
+    private void EndPull(Vector3 lastDirection)
+    {
+        pullTimeLeft = 0f;
+        pullBlockedFrames = 0;
+
+        // A little forward momentum so the pull flows into normal movement instead of stopping dead.
+        lastDirection.y = 0f;
+        impulseVelocity = lastDirection.sqrMagnitude > 0.0001f ? lastDirection.normalized * 3f : Vector3.zero;
+        verticalVelocity = 0f;
+    }
+
+    /// <summary>
+    /// Owner only (called through PlayerAbilities): instantly moves the player, e.g. the trip into /
+    /// out of the House of Cards arena. Other machines see a jump, not a slide.
     /// </summary>
     public void TeleportTo(Vector3 position, bool setYaw, float yaw)
     {
         if (characterController == null)
             return;
+
+        pullTimeLeft = 0f;
 
         // A CharacterController overrides transform.position changes unless it is switched off.
         characterController.enabled = false;
@@ -207,6 +316,18 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         transform.rotation = Quaternion.Euler(0f, localYaw, 0f);
 
+        // Being pulled by Shadow Shuffle: no walking, no gravity, until the pull is over.
+        if (pullTimeLeft > 0f)
+        {
+            if (MatchManager.CombatAllowed)
+            {
+                SimulatePull(deltaTime);
+                return;
+            }
+
+            pullTimeLeft = 0f; // round over / countdown: cancel the pull
+        }
+
         // Frozen during the round countdown (looking around stays possible).
         bool movementAllowed = MatchManager.MovementAllowed;
         Vector2 input = movementAllowed ? moveInput : Vector2.zero;
@@ -254,6 +375,11 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         Vector3 velocity = horizontal * (moveSpeed * speedMultiplier) + dashMotion + impulseVelocity + Vector3.up * verticalVelocity;
         characterController.Move(velocity * deltaTime);
+
+        // What the weapon needs to know (spread while running / jumping).
+        Vector3 actual = characterController.velocity;
+        PlanarSpeed = new Vector2(actual.x, actual.z).magnitude;
+        IsAirborne = !grounded;
     }
 
     private void CreateLocalCamera()
@@ -347,5 +473,61 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         cursorLocked = locked;
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
+    }
+
+    /// <summary>
+    /// Unity drops the cursor lock when the window loses focus (alt-tab to the second game
+    /// window). When the window comes back and the player did not press ESC, lock it again.
+    /// </summary>
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus && IsSpawned && IsOwner && cursorLocked)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+    }
+
+    /// <summary>
+    /// Owner only: a short hint at the top of the screen whenever the keyboard would not move the
+    /// character, so "I cannot move" always comes with the reason (testing two windows on one PC:
+    /// only the window with focus receives keys).
+    /// </summary>
+    private void OnGUI()
+    {
+        if (!IsSpawned || !IsOwner)
+            return;
+
+        string hint = null;
+        if (!Application.isFocused)
+            hint = "WINDOW HAS NO FOCUS - click into this window to move";
+        else if (!cursorLocked)
+            hint = "MOUSE IS FREE - click into the game to move (ESC frees the mouse)";
+        else if (characterController == null || !characterController.enabled)
+            hint = "MOVEMENT OFF - character controller is disabled";
+
+        if (hint == null)
+            return;
+
+        if (hintStyle == null)
+        {
+            hintStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 16,
+                fontStyle = FontStyle.Bold
+            };
+        }
+
+        Rect area = new Rect(0f, Screen.height * 0.18f, Screen.width, 28f);
+        Color previous = GUI.color;
+
+        GUI.color = new Color(0f, 0f, 0f, 0.85f);
+        GUI.Label(new Rect(area.x + 1f, area.y + 1f, area.width, area.height), hint, hintStyle);
+
+        GUI.color = new Color(1f, 0.85f, 0.2f, 1f);
+        GUI.Label(area, hint, hintStyle);
+
+        GUI.color = previous;
     }
 }
