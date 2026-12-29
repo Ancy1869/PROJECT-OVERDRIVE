@@ -52,7 +52,7 @@ Defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapo
 | GOLIATH | Tank | 150 / x0.85 | Breacher shotgun, 9 pellets x 9 dmg, 6 rounds | Fortify / Quake / Stim | Titan (60% less damage for 8 s) |
 | LUMEN | Support | 100 / x1.0 | Pulse rifle, 24 dmg, 14 rounds | Pulse (team heal) / Haste (team speed) / Dash | Sanctuary (full heal for the team) |
 | VANTAGE | Recon | 90 / x1.0 | Longbow, 78 dmg, 5 rounds | Sonar / Rush / Stim | Overwatch (reveal all enemies for 8 s) |
-| CARDTRICK | Trickster | 90 / x1.05 | 1 Rapid Deal (card SMG, 11 dmg, auto, 30 rounds), 2 Razor Cards (40 dmg, 5 cards) | Dead Man's Hand / Soul Card (passive) / Shadow Shuffle | House of Cards (card duel arena, 12 s) |
+| CARDTRICK | Trickster | 90 / x1.05 | 1 Rapid Deal (card SMG, 11 dmg, auto, 30 rounds, inaccurate on the move), 2 Razor Cards (40 dmg, 5 cards) | Dead Man's Hand / Soul Card (passive) / Shadow Shuffle | House of Cards (card duel arena, 12 s) |
 
 Values are first drafts for testing, not balanced. Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
 
@@ -62,22 +62,35 @@ magazine so firing and reloading react instantly. An empty magazine reloads auto
 bottom right. Shotguns fire several pellets per shot (damage per target is summed up).
 Heroes can carry **two weapons**: **1 / 2** or the mouse wheel switch (0.35 s equip time, each weapon keeps its own ammo, switching cancels a reload).
 A weapon can have an **alt fire** on the right mouse button (`WeaponAltFire.ThrowAll`: throws every card left in the magazine as a fan, used by Razor Cards).
+**Movement spread:** `WeaponStats.MoveSpreadDegrees` (extra cone while running at full speed) and `AirSpreadDegrees` (extra cone in the air, jumping or
+falling) make a weapon inaccurate on the move. The server estimates the shooter's speed from the replicated position (movement is owner-authoritative), so
+the value cannot be faked through the shot message. The crosshair opens with the current spread. Used by Rapid Deal (0.4 degrees standing, +3.2 running,
++2.8 in the air); Razor Cards and the older heroes' weapons have none.
 
 ## Movement
 Movement is **owner-authoritative**: your own client moves your character immediately (no round trip, so jumps and strafing feel instant) and the
 `NetworkTransform` (AuthorityMode = Owner) replicates it. Health, damage, abilities, ammo, economy and match flow stay server-authoritative.
 Dash, leap and speed boosts are executed by the owner after the server decided they happen. Cheat protection for movement (speed checks) and lag
-compensation for hit detection are still to do. After changing the player prefab run `Tools > PROJECT OVERDRIVE > Rebuild Test Setup`.
+compensation for hit detection are still to do. `NetworkFirstPersonController` forces the `NetworkTransform` to Owner authority at runtime (with a warning
+in the Console if the prefab had a different setting), so an outdated prefab cannot leave clients stuck. If your own character does not move, a yellow hint at the top of the
+screen says why (window without focus, mouse free after ESC, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
+windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
 
 ## CARDTRICK (card magician)
 Slots: **Q** Dead Man's Hand, **E** Soul Card, **C** Shadow Shuffle, **X** House of Cards. Weapons: **1** Rapid Deal, **2** Razor Cards. Code: `AbilityKit.cs`
-(definitions), `PlayerAbilities.cs` (logic), `HouseOfCards.cs` (ultimate), `CardFx.cs` (visual effects). All numbers are first drafts.
+(definitions), `PlayerAbilities.cs` (logic), `DeadMansHandCards.cs` (card swarm), `HouseOfCards.cs` (ultimate), `CardFx.cs` (visual effects). All numbers are first drafts.
 - **Dead Man's Hand (Q):** homing card at the enemy closest to the crosshair (45 m, 22 degree cone, line of sight needed, otherwise the charge is kept).
-  The card pops at the head and 3-5 razor cards hit for 5-6 damage each (15-30 in total, no way to dodge yet).
+  The card pops at the head and 3-5 razor cards spawn. Each one bounces off the victim and flies back onto him, twice, and hits for 3 damage every time it
+  returns (18-30 in total). **The cards can be shot down** by the other team (a card in front of the first wall or player takes the shot; every ray of
+  `NetworkHitscanWeapon` is checked, `DeadMansHandServer.TryShootCard`). The card positions are a pure function of seed and time (`DeadMansSwarmMath`), so only a
+  start message and "card shot" messages are sent. The swarm ends when the victim dies or the round is reset. The voice line (Ability0) is only spoken when the
+  cards kill the victim, and then replaces the normal kill line (`AbilityDefinition.VoiceOnCast`).
 - **Soul Card (E, no charges, no cost):** every kill drops a card above the corpse. It is pulled in automatically when Cardtrick is within 7 m (waits 14 s on
   the ground), then lies at the right edge of the screen for **10 s**. **E** takes it in hand, **right click** switches HEAL (+70 HP) / BUFF (6 s: +30 % damage,
   +15 % speed, +20 % fire rate), **left click** uses it, **E** puts it away. One stored card at a time. The weapon does not fire while a card is in hand.
-- **Shadow Shuffle (C):** throws a card up to 14 m along the crosshair (stops at walls, needs room for the player) and teleports there.
+- **Shadow Shuffle (C):** throws a card in an arc up to 14 m along the crosshair (stops at walls, needs room for the player). The card hangs in the air for
+  0.4 s, then the player is **pulled** to it within 0.12-0.3 s (`NetworkFirstPersonController.PullTo`; the owner moves itself, walls still stop the pull).
+  You can keep moving during the wait; the pull starts from wherever you are. Dying or the round ending cancels it.
 - **House of Cards (X):** every enemy within 14 m is pulled into a card-table arena together with Cardtrick. The duel ends after 12 s, when Cardtrick dies or
   when all pulled enemies are dead; everybody still alive returns to the spot where the ultimate was used. The arenas are built at runtime far below the map
   (one per team index, `HouseOfCardsArena`), the shrinking zone ignores players inside. Not used when no enemy is in range (the ultimate is kept).
