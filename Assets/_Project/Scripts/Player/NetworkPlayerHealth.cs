@@ -38,6 +38,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         NetworkVariableWritePermission.Server);
 
     private bool deathSequenceStarted;
+    private GUIStyle nameStyle;
     private static readonly RaycastHit[] visibilityHits = new RaycastHit[24];
 
     public int CurrentHealth => currentHealth.Value;
@@ -374,6 +375,24 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             : 0f;
 
         Color previousColor = GUI.color;
+
+        // Names are only shown over teammates.
+        if (MatchManager.LocalTeam >= 0 && Team == MatchManager.LocalTeam)
+        {
+            if (nameStyle == null)
+            {
+                nameStyle = new GUIStyle(GUI.skin.label)
+                {
+                    alignment = TextAnchor.LowerCenter,
+                    fontSize = 13,
+                    fontStyle = FontStyle.Bold
+                };
+            }
+
+            GUI.color = MatchManager.GetTeamColor(Team);
+            GUI.Label(new Rect(x - 40f, y - 21f, width + 80f, 20f), ScoreBoard.NameOf(OwnerClientId), nameStyle);
+        }
+
         GUI.color = new Color(0.16f, 0.025f, 0.025f, 0.95f);
         GUI.Box(new Rect(x, y, width, 11f), GUIContent.none);
 

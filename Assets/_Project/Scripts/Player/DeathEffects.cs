@@ -262,6 +262,6 @@ public sealed class DeathCamera : MonoBehaviour
         }
 
         GUI.Label(new Rect(0f, Screen.height * 0.6f + 50f, Screen.width, 28f),
-            "SPECTATING " + HeroCatalog.Get(watched.HeroId).Name + "  -  SPACE: NEXT", spectateStyle);
+            "SPECTATING " + ScoreBoard.NameOf(watched.OwnerClientId) + "  -  SPACE: NEXT", spectateStyle);
     }
 }

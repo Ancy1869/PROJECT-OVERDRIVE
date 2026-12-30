@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Kill feed (top right) and scoreboard (hold Tab). Only the local picture of what the server sends
-/// through LoadoutManager. There are no player names yet, so players are shown by their hero.
+/// through LoadoutManager. Also keeps everybody's player name.
 /// </summary>
 public static class ScoreBoard
 {
@@ -29,6 +29,7 @@ public static class ScoreBoard
 
     private static readonly List<Row> rows = new List<Row>();
     private static readonly List<FeedEntry> feed = new List<FeedEntry>();
+    private static readonly Dictionary<ulong, string> names = new Dictionary<ulong, string>();
     private static ulong localId;
     private static GUIStyle feedStyle;
     private static GUIStyle cellStyle;
@@ -38,10 +39,20 @@ public static class ScoreBoard
     {
         rows.Clear();
         feed.Clear();
+        names.Clear();
     }
 
-    public static void SetRows(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths)
+    /// <summary>The player's name, or "PLAYER n" if there is none.</summary>
+    public static string NameOf(ulong id)
     {
+        return names.TryGetValue(id, out string name) && name.Length > 0 ? name : "PLAYER " + (id + 1);
+    }
+
+    public static void SetRows(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths, string[] playerNames)
+    {
+        for (int i = 0; i < ids.Length && i < playerNames.Length; i++)
+            names[ids[i]] = playerNames[i];
+
         rows.Clear();
         for (int i = 0; i < ids.Length; i++)
             rows.Add(new Row { Id = ids[i], Team = teams[i], Hero = heroes[i], Kills = kills[i], Deaths = deaths[i] });
@@ -51,11 +62,11 @@ public static class ScoreBoard
 
     public static void AddKill(bool hasKiller, ulong killerId, int killerHero, int killerTeam, ulong victimId, int victimHero, int victimTeam)
     {
-        string killer = hasKiller ? Name(killerId, killerHero, killerTeam) : "<color=#c060ff>ZONE</color>";
+        string killer = hasKiller ? Label(killerId, killerTeam) : "<color=#c060ff>ZONE</color>";
 
         feed.Add(new FeedEntry
         {
-            Text = killer + "   >   " + Name(victimId, victimHero, victimTeam),
+            Text = killer + "   >   " + Label(victimId, victimTeam),
             Own = (hasKiller && killerId == localId) || victimId == localId,
             Until = Time.time + FeedSeconds
         });
@@ -64,9 +75,9 @@ public static class ScoreBoard
             feed.RemoveAt(0);
     }
 
-    private static string Name(ulong id, int hero, int team)
+    private static string Label(ulong id, int team)
     {
-        string name = id == localId ? "YOU" : HeroCatalog.Get(hero).Name;
+        string name = id == localId ? "YOU" : NameOf(id);
         if (team < 0)
             return name;
 
@@ -119,7 +130,7 @@ public static class ScoreBoard
 
     private static void DrawTable()
     {
-        const float width = 420f;
+        const float width = 520f;
         const float rowHeight = 26f;
         float height = 70f + rows.Count * rowHeight;
         Rect panel = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.18f, width, height);
@@ -129,25 +140,23 @@ public static class ScoreBoard
         GUI.Box(panel, "SCOREBOARD");
         GUI.Box(panel, GUIContent.none); // drawn twice: the default box alone is hard to read
 
-        DrawRow(panel.x, panel.y + 30f, "HERO", "K", "D");
+        DrawRow(panel.x, panel.y + 30f, "PLAYER", "HERO", "K", "D");
 
         for (int i = 0; i < rows.Count; i++)
         {
             Row row = rows[i];
-            string name = Name(row.Id, row.Hero, row.Team);
-            if (row.Id == localId)
-                name += "  (" + HeroCatalog.Get(row.Hero).Name + ")";
-
-            DrawRow(panel.x, panel.y + 58f + i * rowHeight, name, row.Kills.ToString(), row.Deaths.ToString());
+            DrawRow(panel.x, panel.y + 58f + i * rowHeight, Label(row.Id, row.Team),
+                HeroCatalog.Get(row.Hero).Name, row.Kills.ToString(), row.Deaths.ToString());
         }
 
         GUI.depth = previousDepth;
     }
 
-    private static void DrawRow(float x, float y, string name, string kills, string deaths)
+    private static void DrawRow(float x, float y, string name, string hero, string kills, string deaths)
     {
-        GUI.Label(new Rect(x + 24f, y, 260f, 24f), name, cellStyle);
-        GUI.Label(new Rect(x + 300f, y, 40f, 24f), kills, cellStyle);
-        GUI.Label(new Rect(x + 360f, y, 40f, 24f), deaths, cellStyle);
+        GUI.Label(new Rect(x + 24f, y, 190f, 24f), name, cellStyle);
+        GUI.Label(new Rect(x + 220f, y, 170f, 24f), hero, cellStyle);
+        GUI.Label(new Rect(x + 400f, y, 40f, 24f), kills, cellStyle);
+        GUI.Label(new Rect(x + 460f, y, 40f, 24f), deaths, cellStyle);
     }
 }

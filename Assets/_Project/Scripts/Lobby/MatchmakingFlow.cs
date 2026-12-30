@@ -76,6 +76,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
     private GUIStyle titleStyle;
     private GUIStyle textStyle;
     private GUIStyle buttonStyle;
+    private GUIStyle nameStyle;
     private GUIStyle debugStyle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -618,6 +619,12 @@ public sealed class MatchmakingFlow : MonoBehaviour
             normal = { textColor = new Color(0.75f, 0.75f, 0.75f) }
         };
 
+        nameStyle = new GUIStyle(GUI.skin.textField)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 18
+        };
+
         buttonStyle = new GUIStyle(GUI.skin.button)
         {
             fontSize = 22,
@@ -649,6 +656,12 @@ public sealed class MatchmakingFlow : MonoBehaviour
             || state == MatchmakingState.Searching
             || state == MatchmakingState.WaitingForPlayers
             || state == MatchmakingState.StartingMatch;
+
+        GUI.Label(new Rect(centerX - 230f, top + 68f, 90f, 30f), "NAME", textStyle);
+        GUI.enabled = !busy;
+        PlayerName.Local = GUI.TextField(new Rect(centerX - 130f, top + 68f, 260f, 30f),
+            PlayerName.Local, PlayerName.MaxLength, nameStyle);
+        GUI.enabled = true;
 
         Rect buttonRect = new Rect(centerX - 130f, top + 110f, 260f, 56f);
 

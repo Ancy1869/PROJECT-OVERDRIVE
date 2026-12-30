@@ -7,6 +7,7 @@ using UnityEngine.InputSystem;
 public sealed class PlayerLoadout
 {
     public int heroId = HeroCatalog.DefaultHeroId;
+    public string name = string.Empty; // empty until the player's client has sent it
     public int credits;
     public int ultPoints;
     public bool hasWeapon;      // bought the hero weapon
@@ -79,6 +80,9 @@ public sealed class LoadoutManager : NetworkBehaviour
         for (int i = 0; i < HeroKit.AbilityCount; i++)
             localCharges[i] = HeroCatalog.GetAbility(localHeroId, i).DefaultCharges;
         localCredits = startCredits;
+
+        if (IsClient)
+            SetNameRpc(PlayerName.Local);
 
         if (!IsServer)
             return;
@@ -355,6 +359,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         int[] heroes = new int[count];
         int[] kills = new int[count];
         int[] deaths = new int[count];
+        string[] names = new string[count];
 
         int i = 0;
         foreach (KeyValuePair<ulong, PlayerLoadout> entry in loadouts)
@@ -364,16 +369,47 @@ public sealed class LoadoutManager : NetworkBehaviour
             heroes[i] = entry.Value.heroId;
             kills[i] = entry.Value.kills;
             deaths[i] = entry.Value.deaths;
+            names[i] = entry.Value.name;
             i++;
         }
 
-        ScoresRpc(ids, teams, heroes, kills, deaths);
+        ScoresRpc(ids, teams, heroes, kills, deaths, string.Join("\n", names));
     }
 
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
-    private void ScoresRpc(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths)
+    private void ScoresRpc(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths, string names)
     {
-        ScoreBoard.SetRows(ids, teams, heroes, kills, deaths);
+        ScoreBoard.SetRows(ids, teams, heroes, kills, deaths, names.Split('\n'));
+    }
+
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
+    private void SetNameRpc(string requested, RpcParams rpcParams = default)
+    {
+        if (!IsServer)
+            return;
+
+        ulong sender = rpcParams.Receive.SenderClientId;
+        string name = PlayerName.Clean(requested);
+
+        // Two players with the same name (two windows on one PC) get a number.
+        string unique = name;
+        for (int number = 2; name.Length > 0 && IsNameTaken(unique, sender); number++)
+            unique = name + " " + number;
+
+        GetOrCreate(sender).name = unique;
+        ServerSendScores();
+    }
+
+    private bool IsNameTaken(string name, ulong exceptClientId)
+    {
+        foreach (KeyValuePair<ulong, PlayerLoadout> entry in loadouts)
+        {
+            if (entry.Key != exceptClientId
+                && string.Equals(entry.Value.name, name, System.StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
