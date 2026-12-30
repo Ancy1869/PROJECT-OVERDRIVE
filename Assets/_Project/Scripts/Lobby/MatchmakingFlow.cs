@@ -76,6 +76,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
     private GUIStyle titleStyle;
     private GUIStyle textStyle;
     private GUIStyle buttonStyle;
+    private GUIStyle nameStyle;
     private GUIStyle debugStyle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -143,6 +144,10 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
             PrepareNetworkManager();
 
+            // A network manager that is still running or shutting down (previous match or failed
+            // attempt) makes the session fail with "Failed to start the network manager".
+            await WaitForNetworkStopped();
+
             state = MatchmakingState.Searching;
             message = "Searching for a match...";
 
@@ -182,6 +187,22 @@ public sealed class MatchmakingFlow : MonoBehaviour
                 + "\nCheck that the project is linked to a Unity project (Project Settings > Services) and that Lobby and Relay are enabled.";
             ShutdownNetwork();
         }
+    }
+
+    private static async System.Threading.Tasks.Task WaitForNetworkStopped()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null)
+            return;
+
+        if (manager.IsListening && !manager.ShutdownInProgress)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE [Lobby]: the network was still running before the search, shutting it down.");
+            manager.Shutdown();
+        }
+
+        for (int i = 0; i < 50 && manager != null && (manager.IsListening || manager.ShutdownInProgress); i++)
+            await System.Threading.Tasks.Task.Delay(100);
     }
 
     private static async System.Threading.Tasks.Task EnsureSignedIn()
@@ -598,6 +619,12 @@ public sealed class MatchmakingFlow : MonoBehaviour
             normal = { textColor = new Color(0.75f, 0.75f, 0.75f) }
         };
 
+        nameStyle = new GUIStyle(GUI.skin.textField)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 18
+        };
+
         buttonStyle = new GUIStyle(GUI.skin.button)
         {
             fontSize = 22,
@@ -620,6 +647,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
     private void DrawLobby()
     {
+        if (SettingsMenu.IsOpen)
+            return; // nothing behind the settings panel can be clicked by accident
+
         float centerX = Screen.width * 0.5f;
         float top = Screen.height * 0.22f;
 
@@ -629,6 +659,12 @@ public sealed class MatchmakingFlow : MonoBehaviour
             || state == MatchmakingState.Searching
             || state == MatchmakingState.WaitingForPlayers
             || state == MatchmakingState.StartingMatch;
+
+        GUI.Label(new Rect(centerX - 230f, top + 68f, 90f, 30f), "NAME", textStyle);
+        GUI.enabled = !busy;
+        PlayerName.Local = GUI.TextField(new Rect(centerX - 130f, top + 68f, 260f, 30f),
+            PlayerName.Local, PlayerName.MaxLength, nameStyle);
+        GUI.enabled = true;
 
         Rect buttonRect = new Rect(centerX - 130f, top + 110f, 260f, 56f);
 
@@ -652,6 +688,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         if (!string.IsNullOrEmpty(status))
             GUI.Label(new Rect(centerX - 300f, top + 185f, 600f, 110f), status, textStyle);
+
+        if (GUI.Button(new Rect(centerX - 80f, top + 305f, 160f, 36f), "SETTINGS  [ESC]"))
+            SettingsMenu.Open();
     }
 
     private void DrawLeaveButton()

@@ -52,6 +52,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private float localYaw;
     private float localPitch;
     private bool cursorLocked;
+    private bool relockAfterMenu;
 
     // ---- pull (Shadow Shuffle): the owner is dragged to a point, ignoring input and gravity
     private Vector3 pullTarget;
@@ -60,6 +61,16 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private int pullBlockedFrames;
 
     private GUIStyle hintStyle;
+
+    // recoil: how far the view is pushed (x = up, y = right), on top of where the mouse aims
+    private Vector2 viewKick;
+
+    // ---- protection against falling out of the map (movement is simulated by the owner only,
+    // so nobody else can catch a client whose floor was missing)
+    private const float FallRescueDepth = 15f;
+    private const float FloorSearchDepth = 60f;
+    private Vector3 safePosition;
+    private bool waitingForFloor;
 
     /// <summary>Walking speed before hero and buff multipliers (m/s).</summary>
     public float BaseMoveSpeed => moveSpeed;
@@ -104,6 +115,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         if (IsOwner)
         {
+            safePosition = transform.position;
+
             Debug.Log("PROJECT OVERDRIVE [Move]: own player spawned (client " + OwnerClientId + ", host: " + IsServer
                 + ", authority: " + (networkTransform != null ? networkTransform.AuthorityMode.ToString() : "none")
                 + ", controller enabled: " + (characterController != null && characterController.enabled) + ")");
@@ -144,9 +157,23 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (Keyboard.current == null)
             return;
 
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
-            SetCursorLocked(false);
-        else if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        // ESC opens the settings menu (SettingsMenu); the mouse stays free until it is closed.
+        if (SettingsMenu.IsOpen)
+        {
+            if (cursorLocked || Cursor.lockState == CursorLockMode.Locked)
+                SetCursorLocked(false);
+
+            relockAfterMenu = true;
+            return;
+        }
+
+        if (relockAfterMenu)
+        {
+            relockAfterMenu = false;
+            SetCursorLocked(true);
+        }
+
+        if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetCursorLocked(true);
         else if (cursorLocked && Cursor.lockState != CursorLockMode.Locked
             && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
@@ -167,8 +194,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (Mouse.current != null)
         {
             Vector2 mouseDelta = Mouse.current.delta.ReadValue();
-            localYaw += mouseDelta.x * mouseSensitivity;
-            localPitch -= mouseDelta.y * mouseSensitivity;
+            localYaw += mouseDelta.x * mouseSensitivity * GameSettings.Sensitivity;
+            localPitch -= mouseDelta.y * mouseSensitivity * GameSettings.Sensitivity;
             localPitch = Mathf.Clamp(localPitch, minimumPitch, maximumPitch);
         }
     }
@@ -244,6 +271,22 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         IsAirborne = true;
     }
 
+    /// <summary>Is there any world geometry under the player? Other players do not count.</summary>
+    private bool HasFloorBelow()
+    {
+        RaycastHit[] hits = Physics.RaycastAll(
+            transform.position + Vector3.up * 0.5f, Vector3.down, FloorSearchDepth,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            if (hits[i].collider.GetComponentInParent<NetworkObject>() == null)
+                return true;
+        }
+
+        return false;
+    }
+
     private void EndPull(Vector3 lastDirection)
     {
         pullTimeLeft = 0f;
@@ -263,6 +306,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     {
         if (characterController == null)
             return;
+
+        safePosition = position;
 
         pullTimeLeft = 0f;
 
@@ -328,9 +373,29 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             pullTimeLeft = 0f; // round over / countdown: cancel the pull
         }
 
-        // Frozen during the round countdown (looking around stays possible).
-        bool movementAllowed = MatchManager.MovementAllowed;
-        Vector2 input = movementAllowed ? moveInput : Vector2.zero;
+        // Fell out of the map: back to the last place with solid ground.
+        if (transform.position.y < safePosition.y - FallRescueDepth)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE [Move]: fell out of the map at " + transform.position
+                + " (scene " + gameObject.scene.name + "), putting the player back to " + safePosition);
+            TeleportTo(safePosition + Vector3.up * 0.3f, false, 0f);
+            safePosition -= Vector3.up * 0.3f;
+            return;
+        }
+
+        // No ground anywhere below (the map is still loading on this machine): do not start falling.
+        bool floorBelow = characterController.isGrounded || HasFloorBelow();
+        if (!floorBelow)
+        {
+            if (!waitingForFloor)
+                Debug.LogWarning("PROJECT OVERDRIVE [Move]: no floor below " + transform.position + ", waiting.");
+
+            waitingForFloor = true;
+            verticalVelocity = 0f;
+            return;
+        }
+
+        waitingForFloor = false;
 
         jumpBufferTimer = Mathf.Max(0f, jumpBufferTimer - deltaTime);
         bool grounded = IsGroundedReliable();
@@ -343,7 +408,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         // Brief input buffer and coyote window smooth out grounded-state flicker.
         bool canJump = Time.time - lastGroundedTime <= 0.12f;
-        if (jumpRequested && jumpBufferTimer > 0f && movementAllowed && canJump)
+        if (jumpRequested && jumpBufferTimer > 0f && canJump)
         {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             jumpBufferTimer = 0f;
@@ -354,7 +419,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         verticalVelocity += gravity * deltaTime;
 
         Vector3 horizontal = Quaternion.Euler(0f, localYaw, 0f)
-            * new Vector3(input.x, 0f, input.y);
+            * new Vector3(moveInput.x, 0f, moveInput.y);
 
         // Team speed buff from held capture zones (1 = no buff).
         float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
@@ -380,6 +445,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         Vector3 actual = characterController.velocity;
         PlanarSpeed = new Vector2(actual.x, actual.z).magnitude;
         IsAirborne = !grounded;
+
+        if (characterController.isGrounded && HasFloorBelow())
+            safePosition = transform.position;
     }
 
     private void CreateLocalCamera()
@@ -420,9 +488,21 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         localCamera = cameraObject.AddComponent<Camera>();
         localCamera.tag = "MainCamera";
         localCamera.nearClipPlane = 0.03f;
-        localCamera.fieldOfView = 90f;
+        localCamera.fieldOfView = GameSettings.FieldOfView;
 
         localAudioListener = cameraObject.AddComponent<AudioListener>();
+    }
+
+    /// <summary>Owner side: recoil moves the camera but not the aim the mouse controls.</summary>
+    public void SetViewKick(Vector2 kick)
+    {
+        viewKick = kick;
+    }
+
+    /// <summary>Where the mouse aims, plus an offset in degrees (x = up, y = right).</summary>
+    public Vector3 AimDirection(Vector2 offset)
+    {
+        return Quaternion.Euler(localPitch - offset.x, localYaw + offset.y, 0f) * Vector3.forward;
     }
 
     private void UpdateLocalCamera()
@@ -430,9 +510,10 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (localCamera == null)
             return;
 
+        localCamera.fieldOfView = GameSettings.FieldOfView;
         localCamera.transform.SetPositionAndRotation(
             transform.position + Vector3.up * eyeHeight,
-            Quaternion.Euler(localPitch, localYaw, 0f));
+            Quaternion.Euler(localPitch - viewKick.x, localYaw + viewKick.y, 0f));
     }
 
     private void SetPlayerRenderersVisible(bool visible)
@@ -498,14 +579,14 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     /// </summary>
     private void OnGUI()
     {
-        if (!IsSpawned || !IsOwner)
+        if (!IsSpawned || !IsOwner || SettingsMenu.IsOpen)
             return;
 
         string hint = null;
         if (!Application.isFocused)
             hint = "WINDOW HAS NO FOCUS - click into this window to move";
         else if (!cursorLocked)
-            hint = "MOUSE IS FREE - click into the game to move (ESC frees the mouse)";
+            hint = "MOUSE IS FREE - click into the game to move (ESC opens the settings)";
         else if (characterController == null || !characterController.enabled)
             hint = "MOVEMENT OFF - character controller is disabled";
 

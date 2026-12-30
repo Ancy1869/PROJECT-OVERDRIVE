@@ -236,7 +236,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
 
             GUI.Label(
                 new Rect(x + 12f, y + 2f, 214f, 24f),
-                "PLAYER " + (entry.ClientId + 1) + (isYou ? "  (YOU)" : string.Empty),
+                ScoreBoard.NameOf(entry.ClientId) + (isYou ? "  (YOU)" : string.Empty),
                 headerStyle);
 
             string state = entry.Locked

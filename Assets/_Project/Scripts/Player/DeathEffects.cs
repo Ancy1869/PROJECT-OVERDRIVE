@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Unity.Netcode;
+using UnityEngine.InputSystem;
 
 // What a death looks like. Purely cosmetic and local on every machine (nothing here is networked
 // or has a collider): NetworkPlayerHealth sends one message right before the player object is
@@ -73,12 +74,15 @@ public sealed class PlayerCorpse : MonoBehaviour
 }
 
 /// <summary>
-/// The view of the local player while dead: moves from the eyes up and back and looks at the body.
+/// The view of the local player while dead: moves from the eyes up and back and looks at the body,
+/// then follows a living teammate during the round (SPACE: next one). Never an enemy.
 /// Removed as soon as the next own player creates its camera.
 /// </summary>
 public sealed class DeathCamera : MonoBehaviour
 {
     private const float MoveSeconds = 0.9f;
+    private const float SpectateAfterSeconds = 2f;
+    private const float FollowSharpness = 14f;
 
     private static DeathCamera current;
 
@@ -89,6 +93,8 @@ public sealed class DeathCamera : MonoBehaviour
     private Vector3 lookAt;
     private Quaternion startRotation;
     private float age;
+    private NetworkPlayerHealth watched;
+    private GUIStyle spectateStyle;
 
     public static void Show(Vector3 position, float yaw)
     {
@@ -168,11 +174,94 @@ public sealed class DeathCamera : MonoBehaviour
         }
 
         age += Time.deltaTime;
+        if (Spectate())
+            return;
+
         float t = Mathf.SmoothStep(0f, 1f, age / MoveSeconds);
         transform.position = Vector3.Lerp(from, to, t);
 
         Vector3 toBody = lookAt - transform.position;
         if (toBody.sqrMagnitude > 0.01f)
             transform.rotation = Quaternion.Slerp(startRotation, Quaternion.LookRotation(toBody), t);
+    }
+
+    /// <summary>Follow camera behind a living teammate. False: keep looking at the own body.</summary>
+    private bool Spectate()
+    {
+        MatchManager match = MatchManager.Instance;
+        if (age < SpectateAfterSeconds || match == null || MatchManager.LocalTeam < 0
+            || (match.Phase != MatchPhase.Live && match.Phase != MatchPhase.RoundEnd))
+        {
+            watched = null;
+            return false;
+        }
+
+        bool next = Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+        bool jumpCut = false;
+
+        if (next || !CanWatch(watched))
+        {
+            NetworkPlayerHealth previous = watched;
+            watched = FindTeammate();
+            jumpCut = watched != previous;
+        }
+
+        if (watched == null)
+            return false;
+
+        // Only the yaw of other players is replicated, so the view stays level behind them.
+        Quaternion facing = Quaternion.Euler(0f, watched.transform.eulerAngles.y, 0f);
+        Vector3 head = watched.transform.position + Vector3.up * 0.8f;
+        Vector3 wanted = BeforeWall(head, head + facing * new Vector3(0.6f, 0.5f, -2.8f));
+        Quaternion look = facing * Quaternion.Euler(6f, 0f, 0f);
+
+        float blend = jumpCut ? 1f : 1f - Mathf.Exp(-FollowSharpness * Time.deltaTime);
+        transform.SetPositionAndRotation(
+            Vector3.Lerp(transform.position, wanted, blend),
+            Quaternion.Slerp(transform.rotation, look, blend));
+        return true;
+    }
+
+    private static bool CanWatch(NetworkPlayerHealth player)
+    {
+        return player != null && player.IsSpawned && !player.IsOwner
+            && player.Team == MatchManager.LocalTeam && player.CurrentHealth > 0;
+    }
+
+    private NetworkPlayerHealth FindTeammate()
+    {
+        List<NetworkPlayerHealth> mates = new List<NetworkPlayerHealth>();
+        foreach (NetworkPlayerHealth player in FindObjectsByType<NetworkPlayerHealth>(FindObjectsSortMode.None))
+        {
+            if (CanWatch(player))
+                mates.Add(player);
+        }
+
+        if (mates.Count == 0)
+            return null;
+
+        // Fixed order, so SPACE walks through everybody.
+        mates.Sort((a, b) => a.OwnerClientId.CompareTo(b.OwnerClientId));
+        // IndexOf is -1 without a current target, which starts at the first one.
+        return mates[(mates.IndexOf(watched) + 1) % mates.Count];
+    }
+
+    private void OnGUI()
+    {
+        if (watched == null)
+            return;
+
+        if (spectateStyle == null)
+        {
+            spectateStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 18,
+                fontStyle = FontStyle.Bold
+            };
+        }
+
+        GUI.Label(new Rect(0f, Screen.height * 0.6f + 50f, Screen.width, 28f),
+            "SPECTATING " + ScoreBoard.NameOf(watched.OwnerClientId) + "  -  SPACE: NEXT", spectateStyle);
     }
 }

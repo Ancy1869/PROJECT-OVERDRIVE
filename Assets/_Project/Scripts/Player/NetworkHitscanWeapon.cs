@@ -77,6 +77,15 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     // ---- owner side: crosshair opening (degrees), follows the current weapon spread
     private float crosshairSpread;
 
+    // ---- owner side: spray pattern. The view follows the pattern only half way, so during a long
+    // spray the bullets land above the crosshair, like in Valorant.
+    private const float ViewKickShare = 0.5f;
+    private int sprayShot;
+    private int spraySlot = -1;
+    private float sprayEndsAt;
+    private Vector2 viewKick;
+    private Vector2 viewKickTarget;
+
     // ---- owner side prediction
     private int localSlot;
     private float lastLocalSwitchTime = -10f;
@@ -273,6 +282,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
             OwnerInput();
             UpdateCrosshair();
+            UpdateViewKick();
         }
     }
 
@@ -537,11 +547,49 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         WeaponAudio.PlayLocal(weapon.Sound);
         NotifyModel(true);
 
-        FireRpc(playerCamera.transform.position, playerCamera.transform.forward, altFire);
+        // The camera already contains the recoil: aim from the mouse direction plus the pattern.
+        Vector3 aim = playerCamera.transform.forward;
+        NetworkFirstPersonController controller = GetComponent<NetworkFirstPersonController>();
+        if (controller != null)
+            aim = controller.AimDirection(NextSprayOffset(weapon, slot, interval));
+
+        FireRpc(playerCamera.transform.position, aim, altFire);
 
         // Last bullet gone: the server starts the reload as well, show it right away.
         if (predictedMagazine[slot] <= 0)
             RequestReload(weapon);
+    }
+
+    /// <summary>Offset of this shot from the aim, and moves the spray one step on.</summary>
+    private Vector2 NextSprayOffset(ActiveWeapon weapon, int slot, float interval)
+    {
+        if (!SprayPattern.AppliesTo(weapon.Sound, weapon.Automatic))
+            return Vector2.zero;
+
+        // Letting go of the trigger for a moment (or switching weapons) starts over.
+        if (slot != spraySlot || Time.time > sprayEndsAt)
+            sprayShot = 0;
+
+        spraySlot = slot;
+        sprayEndsAt = Time.time + interval + 0.18f;
+
+        Vector2 offset = SprayPattern.Offset(weapon.Sound, sprayShot);
+        sprayShot++;
+        viewKickTarget = offset * ViewKickShare;
+        return offset;
+    }
+
+    private void UpdateViewKick()
+    {
+        bool spraying = Time.time <= sprayEndsAt && localSlot == spraySlot;
+        if (!spraying)
+            viewKickTarget = Vector2.zero;
+
+        viewKick = Vector2.MoveTowards(viewKick, viewKickTarget, (spraying ? 30f : 14f) * Time.deltaTime);
+
+        NetworkFirstPersonController controller = GetComponent<NetworkFirstPersonController>();
+        if (controller != null)
+            controller.SetViewKick(viewKick);
     }
 
     private void RequestReload(ActiveWeapon weapon)
@@ -656,13 +704,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         int shooterTeam = shooterHealth != null ? shooterHealth.Team : -1;
         bool cardShot = false;
 
+        // Where bullets hit the map (thrown cards leave no holes).
+        List<Vector3> impactPoints = new List<Vector3>();
+        List<Vector3> impactNormals = new List<Vector3>();
+
         for (int pellet = 0; pellet < pellets; pellet++)
         {
             Vector3 direction = pellets > 1 || spread > 0f
                 ? ApplySpread(shotDirection, spread)
                 : shotDirection;
 
-            NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth, out float blockDistance);
+            NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth,
+                out float blockDistance, out bool hitWorld, out RaycastHit surface);
 
             // Dead Man's Hand cards can be shot down. A card in front of the first wall / player
             // takes the pellet.
@@ -670,6 +723,12 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             {
                 cardShot = true;
                 continue;
+            }
+
+            if (hitWorld && weapon.Sound != WeaponSound.Card)
+            {
+                impactPoints.Add(surface.point);
+                impactNormals.Add(surface.normal);
             }
 
             if (hit == null)
@@ -715,6 +774,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             }
         }
 
+        if (impactPoints.Count > 0)
+            BulletImpactRpc(impactPoints.ToArray(), impactNormals.ToArray());
+
         if (anyHit || cardShot)
             ConfirmHitRpc(anyKill);
 
@@ -732,9 +794,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         Vector3 direction,
         float maxDistance,
         NetworkPlayerHealth shooterHealth,
-        out float blockDistance)
+        out float blockDistance,
+        out bool hitWorld,
+        out RaycastHit surface)
     {
         blockDistance = maxDistance;
+        hitWorld = false;
+        surface = default;
 
         RaycastHit[] hits = Physics.RaycastAll(
             origin,
@@ -767,6 +833,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             return null;
 
         blockDistance = nearestDistance;
+        surface = nearestHit;
+        hitWorld = nearestHit.collider.GetComponentInParent<NetworkObject>() == null;
 
         NetworkPlayerHealth targetHealth = nearestHit.collider.GetComponentInParent<NetworkPlayerHealth>();
         if (targetHealth == null || targetHealth == shooterHealth)
@@ -787,6 +855,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         Vector2 circle = Random.insideUnitCircle * Mathf.Tan(spreadDegrees * Mathf.Deg2Rad);
         Quaternion look = Quaternion.LookRotation(direction);
         return (look * new Vector3(circle.x, circle.y, 1f)).normalized;
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Unreliable)]
+    private void BulletImpactRpc(Vector3[] points, Vector3[] normals)
+    {
+        for (int i = 0; i < points.Length && i < normals.Length; i++)
+            BulletHoles.Add(points[i], normals[i]);
     }
 
     /// <summary>

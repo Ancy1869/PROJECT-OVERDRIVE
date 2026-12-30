@@ -19,7 +19,7 @@ Two teams (ALPHA / BRAVO), server-authoritative, first team to **5 round wins** 
 - Every death inside a round makes that player's next respawn longer: 3 s, 7 s, 12 s, 18 s, 25 s, 33 s ... (each step is 1 s more than the one before). Resets every round.
 - No time limit. A **shrinking zone** starts closing 20 s after round start; everyone outside takes damage.
 - **Capture zones** (speed / damage buff) are held by standing alone inside. They only give team buffs and do not win rounds.
-- 5 s freeze countdown at round start; no damage or shooting outside waiting/live; no friendly fire.
+- 20 s buy phase at round start (move freely inside your spawn, barriers close the exits); no damage or shooting outside waiting/live; no friendly fire.
 - The match starts automatically once there is at least one player per team. It begins with the **agent select** (see below), then round 1.
 
 Setup: `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (creates the player prefab), then
@@ -56,7 +56,14 @@ Defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapo
 
 Values are first drafts for testing, not balanced. Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
 
+## Kill feed and scoreboard
+Players type their name in the lobby (shown in kill feed, scoreboard, agent select and over teammates). Kills show at the top right for 6 s (own name is **YOU**, zone deaths are **ZONE**). Hold **Tab** for the scoreboard: hero, kills and deaths per team,
+counted per match (`ScoreBoard.cs`).
+
 ## Weapons and ammo
+**Spray:** automatic weapons with the SMG or rifle class (Rapid Deal, Carbine, future ones) follow a fixed recoil pattern (`SprayPattern.cs`): climb, then
+sway left and right; the view follows half way, pull down to compensate, releasing the trigger resets it. **Bullet holes** stay on walls and floors for 25 s
+(max. 150, `BulletHoles.cs`); thrown cards leave none.
 **Buying:** every player always carries the hero's **secondary weapon** (key **2**; Cardtrick: Razor Cards, heroes without one of their own: SIDEARM,
 18 dmg, 12 rounds). The **main weapon** (key **1**) costs **1000 credits** (buy menu, key **4**). It stays through respawns within the round and into the next
 round if you are alive when the round ends, otherwise it is lost. While waiting for players it is free.
@@ -76,12 +83,18 @@ Movement is **owner-authoritative**: your own client moves your character immedi
 Dash, leap and speed boosts are executed by the owner after the server decided they happen. Cheat protection for movement (speed checks) and lag
 compensation for hit detection are still to do. `NetworkFirstPersonController` forces the `NetworkTransform` to Owner authority at runtime (with a warning
 in the Console if the prefab had a different setting), so an outdated prefab cannot leave clients stuck. If your own character does not move, a yellow hint at the top of the
-screen says why (window without focus, mouse free after ESC, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
+screen says why (window without focus, mouse free, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
 windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
+
+## Settings
+
+**ESC** (or the button in the lobby) opens mouse sensitivity, volume and field of view; saved on the PC (`SettingsMenu.cs`).
 
 ## Death
 A killed player falls over as a body (8 s, no collision) and the player who died sees it from a camera that moves up and back until the respawn
 (`DeathEffects.cs`; cosmetic, local on every machine). Without a hero model the body is the team-coloured capsule.
+
+After 2 s on the own body the camera follows a living teammate during the round (**Space** switches). Enemies cannot be watched.
 
 ## CARDTRICK (card magician)
 Slots: **Q** Dead Man's Hand, **E** Soul Card, **C** Shadow Shuffle, **X** House of Cards. Weapons: **1** Rapid Deal, **2** Razor Cards. Code: `AbilityKit.cs`
