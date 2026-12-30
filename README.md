@@ -83,8 +83,12 @@ Movement is **owner-authoritative**: your own client moves your character immedi
 Dash, leap and speed boosts are executed by the owner after the server decided they happen. Cheat protection for movement (speed checks) and lag
 compensation for hit detection are still to do. `NetworkFirstPersonController` forces the `NetworkTransform` to Owner authority at runtime (with a warning
 in the Console if the prefab had a different setting), so an outdated prefab cannot leave clients stuck. If your own character does not move, a yellow hint at the top of the
-screen says why (window without focus, mouse free after ESC, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
+screen says why (window without focus, mouse free, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
 windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
+
+## Settings
+
+**ESC** (or the button in the lobby) opens mouse sensitivity, volume and field of view; saved on the PC (`SettingsMenu.cs`).
 
 ## Death
 A killed player falls over as a body (8 s, no collision) and the player who died sees it from a camera that moves up and back until the respawn

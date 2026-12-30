@@ -52,6 +52,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private float localYaw;
     private float localPitch;
     private bool cursorLocked;
+    private bool relockAfterMenu;
 
     // ---- pull (Shadow Shuffle): the owner is dragged to a point, ignoring input and gravity
     private Vector3 pullTarget;
@@ -156,9 +157,23 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (Keyboard.current == null)
             return;
 
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
-            SetCursorLocked(false);
-        else if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        // ESC opens the settings menu (SettingsMenu); the mouse stays free until it is closed.
+        if (SettingsMenu.IsOpen)
+        {
+            if (cursorLocked || Cursor.lockState == CursorLockMode.Locked)
+                SetCursorLocked(false);
+
+            relockAfterMenu = true;
+            return;
+        }
+
+        if (relockAfterMenu)
+        {
+            relockAfterMenu = false;
+            SetCursorLocked(true);
+        }
+
+        if (!cursorLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             SetCursorLocked(true);
         else if (cursorLocked && Cursor.lockState != CursorLockMode.Locked
             && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
@@ -179,8 +194,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (Mouse.current != null)
         {
             Vector2 mouseDelta = Mouse.current.delta.ReadValue();
-            localYaw += mouseDelta.x * mouseSensitivity;
-            localPitch -= mouseDelta.y * mouseSensitivity;
+            localYaw += mouseDelta.x * mouseSensitivity * GameSettings.Sensitivity;
+            localPitch -= mouseDelta.y * mouseSensitivity * GameSettings.Sensitivity;
             localPitch = Mathf.Clamp(localPitch, minimumPitch, maximumPitch);
         }
     }
@@ -473,7 +488,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         localCamera = cameraObject.AddComponent<Camera>();
         localCamera.tag = "MainCamera";
         localCamera.nearClipPlane = 0.03f;
-        localCamera.fieldOfView = 90f;
+        localCamera.fieldOfView = GameSettings.FieldOfView;
 
         localAudioListener = cameraObject.AddComponent<AudioListener>();
     }
@@ -495,6 +510,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (localCamera == null)
             return;
 
+        localCamera.fieldOfView = GameSettings.FieldOfView;
         localCamera.transform.SetPositionAndRotation(
             transform.position + Vector3.up * eyeHeight,
             Quaternion.Euler(localPitch - viewKick.x, localYaw + viewKick.y, 0f));
@@ -563,14 +579,14 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     /// </summary>
     private void OnGUI()
     {
-        if (!IsSpawned || !IsOwner)
+        if (!IsSpawned || !IsOwner || SettingsMenu.IsOpen)
             return;
 
         string hint = null;
         if (!Application.isFocused)
             hint = "WINDOW HAS NO FOCUS - click into this window to move";
         else if (!cursorLocked)
-            hint = "MOUSE IS FREE - click into the game to move (ESC frees the mouse)";
+            hint = "MOUSE IS FREE - click into the game to move (ESC opens the settings)";
         else if (characterController == null || !characterController.enabled)
             hint = "MOVEMENT OFF - character controller is disabled";
 

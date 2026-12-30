@@ -647,6 +647,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
     private void DrawLobby()
     {
+        if (SettingsMenu.IsOpen)
+            return; // nothing behind the settings panel can be clicked by accident
+
         float centerX = Screen.width * 0.5f;
         float top = Screen.height * 0.22f;
 
@@ -685,6 +688,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         if (!string.IsNullOrEmpty(status))
             GUI.Label(new Rect(centerX - 300f, top + 185f, 600f, 110f), status, textStyle);
+
+        if (GUI.Button(new Rect(centerX - 80f, top + 305f, 160f, 36f), "SETTINGS  [ESC]"))
+            SettingsMenu.Open();
     }
 
     private void DrawLeaveButton()
