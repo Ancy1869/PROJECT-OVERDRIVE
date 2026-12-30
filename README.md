@@ -57,9 +57,9 @@ Defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapo
 Values are first drafts for testing, not balanced. Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
 
 ## Weapons and ammo
-**Buying:** every round player starts with the **SIDEARM** (18 dmg, 12 rounds). The hero's weapon(s) cost **1000 credits** (buy menu, key **4**; for
-Cardtrick both Rapid Deal and Razor Cards). It stays through respawns within the round and into the next round if you are alive when the round ends,
-otherwise it is lost. While waiting for players it is free.
+**Buying:** every player always carries the hero's **secondary weapon** (key **2**; Cardtrick: Razor Cards, heroes without one of their own: SIDEARM,
+18 dmg, 12 rounds). The **main weapon** (key **1**) costs **1000 credits** (buy menu, key **4**). It stays through respawns within the round and into the next
+round if you are alive when the round ends, otherwise it is lost. While waiting for players it is free.
 Magazine, reserve ammo and reload (**R**) per weapon, set in `WeaponStats` (`HeroCatalog.cs`). Ammo is server-authoritative; the shooter predicts the
 magazine so firing and reloading react instantly. An empty magazine reloads automatically, ammo is full again after every respawn. The ammo is shown
 bottom right. Shotguns fire several pellets per shot (damage per target is summed up).

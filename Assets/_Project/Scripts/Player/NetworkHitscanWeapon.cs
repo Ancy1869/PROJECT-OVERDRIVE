@@ -60,7 +60,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private readonly NetworkVariable<int> reserve1 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<bool> reloading = new NetworkVariable<bool>(false);
 
-    // False = only the sidearm; true = the hero's own weapon(s), bought in the buy menu.
+    // True = the hero's main weapon (slot 0) was bought. Slot 1 (the secondary) is always carried.
     private readonly NetworkVariable<bool> heroWeaponUnlocked = new NetworkVariable<bool>(false);
 
     private float nextServerShotTime;
@@ -111,11 +111,14 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     /// <summary>0 = primary, 1 = secondary weapon.</summary>
     public int ActiveWeaponSlot => CurrentSlot;
 
-    private bool HeroHasSecondary()
+    /// <summary>Slot 0 = main weapon (only if bought), slot 1 = secondary (every hero has one).</summary>
+    private bool SlotAvailable(int slot)
     {
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
-        return heroWeaponUnlocked.Value
-            && health != null && health.HeroApplied && HeroCatalog.Get(health.HeroId).HasSecondaryWeapon;
+        if (health == null || !health.HeroApplied)
+            return slot == 0;
+
+        return slot == 1 || (slot == 0 && heroWeaponUnlocked.Value);
     }
 
     /// <summary>Server only: the hero weapon was just bought, hand it over with full ammo.</summary>
@@ -159,9 +162,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (health == null || !health.HeroApplied)
             return weapon;
 
-        WeaponStats stats = heroWeaponUnlocked.Value
-            ? HeroCatalog.Get(health.HeroId).GetWeapon(slot)
-            : HeroCatalog.Sidearm;
+        HeroDefinition hero = HeroCatalog.Get(health.HeroId);
+        WeaponStats stats = slot == 0 ? hero.Weapon
+            : hero.HasSecondaryWeapon ? hero.SecondaryWeapon : HeroCatalog.Sidearm;
         weapon.Name = stats.Name;
         weapon.Damage = stats.Damage;
         weapon.Rate = stats.ShotsPerSecond;
@@ -374,23 +377,15 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             else if (LoadoutManager.Instance != null && LoadoutManager.Instance.ServerTakeWeaponIntoLife(OwnerClientId))
                 heroWeaponUnlocked.Value = true;
 
-            ActiveWeapon primary = GetWeapon(0);
-            magazine0.Value = primary.Magazine;
-            reserve0.Value = primary.Reserve;
-
-            if (HeroHasSecondary())
+            for (int slot = 0; slot < HeroDefinition.MaxWeapons; slot++)
             {
-                ActiveWeapon secondary = GetWeapon(1);
-                magazine1.Value = secondary.Magazine;
-                reserve1.Value = secondary.Reserve;
-            }
-            else
-            {
-                magazine1.Value = 0;
-                reserve1.Value = 0;
+                bool carried = SlotAvailable(slot);
+                ActiveWeapon carriedWeapon = GetWeapon(slot);
+                MagazineVar(slot).Value = carried ? carriedWeapon.Magazine : 0;
+                ReserveVar(slot).Value = carried ? carriedWeapon.Reserve : 0;
             }
 
-            activeSlot.Value = 0;
+            activeSlot.Value = SlotAvailable(0) ? 0 : 1;
             reloading.Value = false;
             serverAmmoReady = true;
             return;
@@ -440,10 +435,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (!IsServer || !IsSpawned || !serverAmmoReady)
             return;
 
-        if (slot != 0 && slot != 1)
-            return;
-
-        if (slot == 1 && !HeroHasSecondary())
+        if (!SlotAvailable(slot))
             return;
 
         if (activeSlot.Value == slot)
@@ -461,7 +453,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (slot == localSlot)
             return;
 
-        if (slot == 1 && !HeroHasSecondary())
+        if (!SlotAvailable(slot))
             return;
 
         localSlot = slot;
@@ -928,24 +920,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
     }
 
-    /// <summary>Weapon names above the ammo counter (only for heroes with two weapons).</summary>
+    /// <summary>Weapon names above the ammo counter.</summary>
     private void DrawWeaponList(int slot, ActiveWeapon weapon)
     {
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
         if (health == null || !health.HeroApplied)
             return;
 
-        HeroDefinition hero = HeroCatalog.Get(health.HeroId);
-        if (!HeroHasSecondary())
-            return;
+        string list = FormatWeaponName("2", GetWeapon(1).Name, slot == 1);
+        if (SlotAvailable(0))
+            list = FormatWeaponName("1", GetWeapon(0).Name, slot == 0) + "    " + list;
 
-        string first = FormatWeaponName("1", hero.Weapon.Name, slot == 0);
-        string second = FormatWeaponName("2", hero.SecondaryWeapon.Name, slot == 1);
-
-        GUI.Label(
-            new Rect(Screen.width - 430f, Screen.height - 158f, 410f, 22f),
-            first + "    " + second,
-            weaponNameStyle);
+        GUI.Label(new Rect(Screen.width - 430f, Screen.height - 158f, 410f, 22f), list, weaponNameStyle);
 
         if (weapon.AltFire == WeaponAltFire.ThrowAll)
         {

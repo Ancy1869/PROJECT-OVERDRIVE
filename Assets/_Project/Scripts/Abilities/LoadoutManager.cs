@@ -651,14 +651,14 @@ public sealed class LoadoutManager : NetworkBehaviour
     private void DrawWeaponRow(Rect panel, float rowY)
     {
         HeroDefinition hero = HeroCatalog.Get(localHeroId);
-        string name = hero.HasSecondaryWeapon ? hero.Weapon.Name + " + " + hero.SecondaryWeapon.Name : hero.Weapon.Name;
+        string name = hero.Weapon.Name;
         bool free = MatchManager.Instance == null || MatchManager.Instance.Phase == MatchPhase.Waiting;
         bool owned = free || localHasWeapon;
 
         GUI.Label(new Rect(panel.x + 20f, rowY - 6f, 340f, 26f), "[4]  " + name, rowStyle);
         GUI.Label(
             new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
-            "<color=#b0b0b0>Hero weapon. Lost if you are dead when the round ends.</color>",
+            "<color=#b0b0b0>Main weapon. Lost if you are dead when the round ends.</color>",
             smallLeftStyle);
 
         GUI.enabled = !owned && localCredits >= WeaponCost;

@@ -164,7 +164,7 @@ public sealed class HeroDefinition
 /// </summary>
 public static class HeroCatalog
 {
-    /// <summary>What everybody carries until the hero weapon is bought (LoadoutManager.WeaponCost).</summary>
+    /// <summary>Secondary weapon of every hero that has none of its own yet.</summary>
     public static readonly WeaponStats Sidearm = new WeaponStats(
         "SIDEARM", 18, 4f, 50f, false, WeaponSound.Rifle, 12, 36, 1.6f,
         1, 0.3f, WeaponAltFire.None, 0, 0f, 1.5f, 2.5f);
