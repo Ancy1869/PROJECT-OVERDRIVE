@@ -688,7 +688,10 @@ public sealed class MatchManager : NetworkBehaviour
             scoreTeam1.Value++;
 
         if (LoadoutManager.Instance != null)
+        {
+            LoadoutManager.Instance.ServerDropWeaponsOfDead(alive);
             LoadoutManager.Instance.ServerAwardRound(winner);
+        }
 
         bool matchOver = scoreTeam0.Value >= roundsToWin || scoreTeam1.Value >= roundsToWin;
         phase.Value = matchOver ? MatchPhase.MatchEnd : MatchPhase.RoundEnd;

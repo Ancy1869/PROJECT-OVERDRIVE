@@ -60,6 +60,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private readonly NetworkVariable<int> reserve1 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<bool> reloading = new NetworkVariable<bool>(false);
 
+    // False = only the sidearm; true = the hero's own weapon(s), bought in the buy menu.
+    private readonly NetworkVariable<bool> heroWeaponUnlocked = new NetworkVariable<bool>(false);
+
     private float nextServerShotTime;
     private bool serverAmmoReady;
     private float serverReloadEndsAt;
@@ -111,7 +114,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private bool HeroHasSecondary()
     {
         NetworkPlayerHealth health = GetComponent<NetworkPlayerHealth>();
-        return health != null && health.HeroApplied && HeroCatalog.Get(health.HeroId).HasSecondaryWeapon;
+        return heroWeaponUnlocked.Value
+            && health != null && health.HeroApplied && HeroCatalog.Get(health.HeroId).HasSecondaryWeapon;
+    }
+
+    /// <summary>Server only: the hero weapon was just bought, hand it over with full ammo.</summary>
+    public void ServerUnlockHeroWeapon()
+    {
+        if (!IsServer)
+            return;
+
+        heroWeaponUnlocked.Value = true;
+        serverAmmoReady = false; // ServerUpdateAmmo fills the new weapon next frame
     }
 
     private ActiveWeapon GetWeapon()
@@ -145,7 +159,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (health == null || !health.HeroApplied)
             return weapon;
 
-        WeaponStats stats = HeroCatalog.Get(health.HeroId).GetWeapon(slot);
+        WeaponStats stats = heroWeaponUnlocked.Value
+            ? HeroCatalog.Get(health.HeroId).GetWeapon(slot)
+            : HeroCatalog.Sidearm;
         weapon.Name = stats.Name;
         weapon.Damage = stats.Damage;
         weapon.Rate = stats.ShotsPerSecond;
@@ -350,6 +366,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             bool weaponKnown = (health != null && health.HeroApplied) || MatchManager.Instance == null;
             if (!weaponKnown)
                 return;
+
+            // Free practice (waiting for players) and scenes without a match give the hero weapon.
+            MatchManager match = MatchManager.Instance;
+            if (match == null || match.Phase == MatchPhase.Waiting)
+                heroWeaponUnlocked.Value = true;
+            else if (LoadoutManager.Instance != null && LoadoutManager.Instance.ServerTakeWeaponIntoLife(OwnerClientId))
+                heroWeaponUnlocked.Value = true;
 
             ActiveWeapon primary = GetWeapon(0);
             magazine0.Value = primary.Magazine;
@@ -913,7 +936,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             return;
 
         HeroDefinition hero = HeroCatalog.Get(health.HeroId);
-        if (!hero.HasSecondaryWeapon)
+        if (!HeroHasSecondary())
             return;
 
         string first = FormatWeaponName("1", hero.Weapon.Name, slot == 0);

@@ -9,6 +9,8 @@ public sealed class PlayerLoadout
     public int heroId = HeroCatalog.DefaultHeroId;
     public int credits;
     public int ultPoints;
+    public bool hasWeapon;      // bought the hero weapon
+    public bool weaponUnused;   // bought while dead, not carried yet
     public readonly int[] charges = new int[HeroKit.AbilityCount];
 }
 
@@ -32,6 +34,8 @@ public sealed class LoadoutManager : NetworkBehaviour
 {
     public static LoadoutManager Instance { get; private set; }
 
+    public const int WeaponCost = 1000;
+
     [Header("Economy")]
     [SerializeField, Min(0)] private int startCredits = 300;
     [SerializeField, Min(0)] private int roundWinCredits = 800;
@@ -54,6 +58,7 @@ public sealed class LoadoutManager : NetworkBehaviour
     private int localUltPoints;
     private readonly int[] localCharges = new int[HeroKit.AbilityCount];
     private bool buyMenuToggled;
+    private bool localHasWeapon;
 
     private GUIStyle smallStyle;
     private GUIStyle rightStyle;
@@ -159,6 +164,8 @@ public sealed class LoadoutManager : NetworkBehaviour
         {
             loadout.credits = startCredits;
             loadout.ultPoints = 0;
+            loadout.hasWeapon = false;
+            loadout.weaponUnused = false;
             ApplyDefaultCharges(loadout);
         }
 
@@ -178,6 +185,32 @@ public sealed class LoadoutManager : NetworkBehaviour
                 int defaultCharges = HeroCatalog.GetAbility(loadout.heroId, i).DefaultCharges;
                 loadout.charges[i] = Mathf.Max(loadout.charges[i], defaultCharges);
             }
+        }
+
+        ServerSyncAll();
+    }
+
+    /// <summary>Server only: a player object gets its weapon; true if the hero weapon was bought.</summary>
+    public bool ServerTakeWeaponIntoLife(ulong clientId)
+    {
+        PlayerLoadout loadout = GetOrCreate(clientId);
+        loadout.weaponUnused = false;
+        return loadout.hasWeapon;
+    }
+
+    /// <summary>
+    /// Server only, at the end of a round: whoever is dead loses the weapon (like Valorant).
+    /// A weapon bought while dead and never carried is kept.
+    /// </summary>
+    public void ServerDropWeaponsOfDead(ICollection<ulong> survivors)
+    {
+        if (!IsServer)
+            return;
+
+        foreach (KeyValuePair<ulong, PlayerLoadout> entry in loadouts)
+        {
+            if (!survivors.Contains(entry.Key) && !entry.Value.weaponUnused)
+                entry.Value.hasWeapon = false;
         }
 
         ServerSyncAll();
@@ -298,6 +331,42 @@ public sealed class LoadoutManager : NetworkBehaviour
         ServerSync(sender);
     }
 
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
+    private void BuyWeaponRpc(RpcParams rpcParams = default)
+    {
+        if (!IsServer)
+            return;
+
+        ulong sender = rpcParams.Receive.SenderClientId;
+
+        MatchManager match = MatchManager.Instance;
+        if (match != null && !match.ServerCanBuy(sender))
+            return;
+
+        // While waiting for players the hero weapon is free anyway.
+        if (match == null || match.Phase == MatchPhase.Waiting)
+            return;
+
+        PlayerLoadout loadout = GetOrCreate(sender);
+        if (loadout.hasWeapon || loadout.credits < WeaponCost)
+            return;
+
+        loadout.credits -= WeaponCost;
+        loadout.hasWeapon = true;
+        loadout.weaponUnused = true;
+
+        // Alive (round countdown): swap right away. Dead: the next spawn picks it up.
+        if (NetworkManager.ConnectedClients.TryGetValue(sender, out NetworkClient client)
+            && client.PlayerObject != null && client.PlayerObject.IsSpawned
+            && client.PlayerObject.TryGetComponent(out NetworkHitscanWeapon weapon))
+        {
+            loadout.weaponUnused = false;
+            weapon.ServerUnlockHeroWeapon();
+        }
+
+        ServerSync(sender);
+    }
+
     // ------------------------------------------------------------------- sync
 
     public void ServerSync(ulong clientId)
@@ -310,7 +379,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         // Broadcast, filtered on the receiving side. Prototype only: for release this
         // should be a targeted send so other clients never receive foreign values.
         SyncRpc(clientId, loadout.heroId, loadout.credits, loadout.charges[0], loadout.charges[1],
-            loadout.charges[2], loadout.ultPoints);
+            loadout.charges[2], loadout.ultPoints, loadout.hasWeapon);
     }
 
     private void ServerSyncAll()
@@ -320,7 +389,7 @@ public sealed class LoadoutManager : NetworkBehaviour
     }
 
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
-    private void SyncRpc(ulong targetClientId, int heroId, int credits, int charges0, int charges1, int charges2, int ultPoints)
+    private void SyncRpc(ulong targetClientId, int heroId, int credits, int charges0, int charges1, int charges2, int ultPoints, bool hasWeapon)
     {
         if (NetworkManager.LocalClientId != targetClientId)
             return;
@@ -331,6 +400,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         localCharges[1] = charges1;
         localCharges[2] = charges2;
         localUltPoints = ultPoints;
+        localHasWeapon = hasWeapon;
     }
 
     // ---------------------------------------------------------- local input / UI
@@ -354,6 +424,7 @@ public sealed class LoadoutManager : NetworkBehaviour
             if (Keyboard.current.digit1Key.wasPressedThisFrame) BuyAbilityRpc(0);
             if (Keyboard.current.digit2Key.wasPressedThisFrame) BuyAbilityRpc(1);
             if (Keyboard.current.digit3Key.wasPressedThisFrame) BuyAbilityRpc(2);
+            if (Keyboard.current.digit4Key.wasPressedThisFrame) BuyWeaponRpc();
         }
     }
 
@@ -454,7 +525,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         {
             GUI.Label(
                 new Rect(0f, Screen.height - 130f, Screen.width, 22f),
-                "B: BUY ABILITIES",
+                "B: BUY WEAPON AND ABILITIES",
                 smallStyle);
         }
     }
@@ -524,7 +595,7 @@ public sealed class LoadoutManager : NetworkBehaviour
     private void DrawBuyMenu()
     {
         const float width = 520f;
-        const float height = 270f;
+        const float height = 318f;
         Rect panel = new Rect(
             Screen.width * 0.5f - width * 0.5f,
             Screen.height * 0.5f - height * 0.5f - 40f,
@@ -539,7 +610,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         GUI.Box(panel, GUIContent.none);
         GUI.color = previousColor;
 
-        GUI.Label(new Rect(panel.x, panel.y + 8f, panel.width, 28f), "BUY ABILITIES", titleStyle);
+        GUI.Label(new Rect(panel.x, panel.y + 8f, panel.width, 28f), "BUY", titleStyle);
         GUI.Label(new Rect(panel.x, panel.y + 36f, panel.width, 22f), "CREDITS  " + localCredits, smallStyle);
 
         for (int i = 0; i < HeroKit.AbilityCount; i++)
@@ -567,11 +638,33 @@ public sealed class LoadoutManager : NetworkBehaviour
             GUI.enabled = true;
         }
 
+        DrawWeaponRow(panel, panel.y + 68f + HeroKit.AbilityCount * 48f);
+
         GUI.Label(
             new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
             "Number keys also buy. Abilities recharge every round.\nBuy while dead or during the countdown. B closes the menu.",
             smallStyle);
 
         GUI.depth = previousDepth;
+    }
+
+    private void DrawWeaponRow(Rect panel, float rowY)
+    {
+        HeroDefinition hero = HeroCatalog.Get(localHeroId);
+        string name = hero.HasSecondaryWeapon ? hero.Weapon.Name + " + " + hero.SecondaryWeapon.Name : hero.Weapon.Name;
+        bool free = MatchManager.Instance == null || MatchManager.Instance.Phase == MatchPhase.Waiting;
+        bool owned = free || localHasWeapon;
+
+        GUI.Label(new Rect(panel.x + 20f, rowY - 6f, 340f, 26f), "[4]  " + name, rowStyle);
+        GUI.Label(
+            new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
+            "<color=#b0b0b0>Hero weapon. Lost if you are dead when the round ends.</color>",
+            smallLeftStyle);
+
+        GUI.enabled = !owned && localCredits >= WeaponCost;
+        string buttonText = free ? "FREE" : owned ? "OWNED" : WeaponCost + " CR";
+        if (GUI.Button(new Rect(panel.x + panel.width - 140f, rowY, 120f, 34f), buttonText))
+            BuyWeaponRpc();
+        GUI.enabled = true;
     }
 }
