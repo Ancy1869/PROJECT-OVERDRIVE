@@ -130,7 +130,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  GlobalObjectIdHash: 2181738794
+  GlobalObjectIdHash: 1204210807
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -243,6 +243,9 @@ MonoBehaviour:
   shotsPerSecond: 4
   range: 100
   eyeHeight: 0.7
+  magazineSize: 12
+  reserveAmmo: 36
+  reloadSeconds: 1.8
 --- !u!114 &451900828104468775
 MonoBehaviour:
   m_ObjectHideFlags: 0
