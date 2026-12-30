@@ -76,6 +76,10 @@ in the Console if the prefab had a different setting), so an outdated prefab can
 screen says why (window without focus, mouse free after ESC, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
 windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
 
+## Death
+A killed player falls over as a body (8 s, no collision) and the player who died sees it from a camera that moves up and back until the respawn
+(`DeathEffects.cs`; cosmetic, local on every machine). Without a hero model the body is the team-coloured capsule.
+
 ## CARDTRICK (card magician)
 Slots: **Q** Dead Man's Hand, **E** Soul Card, **C** Shadow Shuffle, **X** House of Cards. Weapons: **1** Rapid Deal, **2** Razor Cards. Code: `AbilityKit.cs`
 (definitions), `PlayerAbilities.cs` (logic), `DeadMansHandCards.cs` (card swarm), `HouseOfCards.cs` (ultimate), `CardFx.cs` (visual effects). All numbers are first drafts.

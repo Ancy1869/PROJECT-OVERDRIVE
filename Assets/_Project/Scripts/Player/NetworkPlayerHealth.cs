@@ -188,6 +188,9 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
         ulong clientId = OwnerClientId;
 
+        // Sent before the despawn below, so every machine still has the object to copy the look from.
+        DiedRpc(transform.position, transform.eulerAngles.y);
+
         // Match mode: the MatchManager decides if and when this player respawns
         // (growing respawn time, round win check).
         MatchManager match = MatchManager.Instance;
@@ -214,6 +217,16 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         manager.StartCoroutine(DespawnAndRespawn(
             manager, clientId, fallbackPosition, fallbackRotation, respawnDelay));
         NetworkObject.Despawn(true);
+    }
+
+    /// <summary>Cosmetic: the body falls; the player who died gets the death camera.</summary>
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void DiedRpc(Vector3 position, float yaw)
+    {
+        PlayerCorpse.Spawn(gameObject, position, yaw);
+
+        if (IsOwner)
+            DeathCamera.Show(position, yaw);
     }
 
     private static IEnumerator DespawnAndRespawn(

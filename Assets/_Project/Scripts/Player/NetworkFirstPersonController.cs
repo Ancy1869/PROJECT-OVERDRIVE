@@ -384,6 +384,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private void CreateLocalCamera()
     {
+        // Back alive: hand the screen back before remembering which cameras were on.
+        DeathCamera.Dismiss();
+
         playerRenderers = GetComponentsInChildren<Renderer>(true);
         rendererWasEnabled = new bool[playerRenderers.Length];
 
