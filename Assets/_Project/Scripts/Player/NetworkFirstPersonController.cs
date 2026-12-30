@@ -61,6 +61,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private GUIStyle hintStyle;
 
+    // recoil: how far the view is pushed (x = up, y = right), on top of where the mouse aims
+    private Vector2 viewKick;
+
     // ---- protection against falling out of the map (movement is simulated by the owner only,
     // so nobody else can catch a client whose floor was missing)
     private const float FallRescueDepth = 15f;
@@ -479,6 +482,18 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         localAudioListener = cameraObject.AddComponent<AudioListener>();
     }
 
+    /// <summary>Owner side: recoil moves the camera but not the aim the mouse controls.</summary>
+    public void SetViewKick(Vector2 kick)
+    {
+        viewKick = kick;
+    }
+
+    /// <summary>Where the mouse aims, plus an offset in degrees (x = up, y = right).</summary>
+    public Vector3 AimDirection(Vector2 offset)
+    {
+        return Quaternion.Euler(localPitch - offset.x, localYaw + offset.y, 0f) * Vector3.forward;
+    }
+
     private void UpdateLocalCamera()
     {
         if (localCamera == null)
@@ -486,7 +501,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         localCamera.transform.SetPositionAndRotation(
             transform.position + Vector3.up * eyeHeight,
-            Quaternion.Euler(localPitch, localYaw, 0f));
+            Quaternion.Euler(localPitch - viewKick.x, localYaw + viewKick.y, 0f));
     }
 
     private void SetPlayerRenderersVisible(bool visible)

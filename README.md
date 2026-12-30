@@ -57,6 +57,9 @@ Defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapo
 Values are first drafts for testing, not balanced. Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
 
 ## Weapons and ammo
+**Spray:** automatic weapons with the SMG or rifle class (Rapid Deal, Carbine, future ones) follow a fixed recoil pattern (`SprayPattern.cs`): climb, then
+sway left and right; the view follows half way, pull down to compensate, releasing the trigger resets it. **Bullet holes** stay on walls and floors for 25 s
+(max. 150, `BulletHoles.cs`); thrown cards leave none.
 **Buying:** every player always carries the hero's **secondary weapon** (key **2**; Cardtrick: Razor Cards, heroes without one of their own: SIDEARM,
 18 dmg, 12 rounds). The **main weapon** (key **1**) costs **1000 credits** (buy menu, key **4**). It stays through respawns within the round and into the next
 round if you are alive when the round ends, otherwise it is lost. While waiting for players it is free.
