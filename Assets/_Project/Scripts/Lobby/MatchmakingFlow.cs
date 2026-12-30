@@ -143,6 +143,10 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
             PrepareNetworkManager();
 
+            // A network manager that is still running or shutting down (previous match or failed
+            // attempt) makes the session fail with "Failed to start the network manager".
+            await WaitForNetworkStopped();
+
             state = MatchmakingState.Searching;
             message = "Searching for a match...";
 
@@ -182,6 +186,22 @@ public sealed class MatchmakingFlow : MonoBehaviour
                 + "\nCheck that the project is linked to a Unity project (Project Settings > Services) and that Lobby and Relay are enabled.";
             ShutdownNetwork();
         }
+    }
+
+    private static async System.Threading.Tasks.Task WaitForNetworkStopped()
+    {
+        NetworkManager manager = NetworkManager.Singleton;
+        if (manager == null)
+            return;
+
+        if (manager.IsListening && !manager.ShutdownInProgress)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE [Lobby]: the network was still running before the search, shutting it down.");
+            manager.Shutdown();
+        }
+
+        for (int i = 0; i < 50 && manager != null && (manager.IsListening || manager.ShutdownInProgress); i++)
+            await System.Threading.Tasks.Task.Delay(100);
     }
 
     private static async System.Threading.Tasks.Task EnsureSignedIn()

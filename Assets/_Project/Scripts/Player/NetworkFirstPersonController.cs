@@ -61,6 +61,13 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private GUIStyle hintStyle;
 
+    // ---- protection against falling out of the map (movement is simulated by the owner only,
+    // so nobody else can catch a client whose floor was missing)
+    private const float FallRescueDepth = 15f;
+    private const float FloorSearchDepth = 60f;
+    private Vector3 safePosition;
+    private bool waitingForFloor;
+
     /// <summary>Walking speed before hero and buff multipliers (m/s).</summary>
     public float BaseMoveSpeed => moveSpeed;
 
@@ -104,6 +111,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         if (IsOwner)
         {
+            safePosition = transform.position;
+
             Debug.Log("PROJECT OVERDRIVE [Move]: own player spawned (client " + OwnerClientId + ", host: " + IsServer
                 + ", authority: " + (networkTransform != null ? networkTransform.AuthorityMode.ToString() : "none")
                 + ", controller enabled: " + (characterController != null && characterController.enabled) + ")");
@@ -244,6 +253,22 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         IsAirborne = true;
     }
 
+    /// <summary>Is there any world geometry under the player? Other players do not count.</summary>
+    private bool HasFloorBelow()
+    {
+        RaycastHit[] hits = Physics.RaycastAll(
+            transform.position + Vector3.up * 0.5f, Vector3.down, FloorSearchDepth,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            if (hits[i].collider.GetComponentInParent<NetworkObject>() == null)
+                return true;
+        }
+
+        return false;
+    }
+
     private void EndPull(Vector3 lastDirection)
     {
         pullTimeLeft = 0f;
@@ -263,6 +288,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     {
         if (characterController == null)
             return;
+
+        safePosition = position;
 
         pullTimeLeft = 0f;
 
@@ -328,6 +355,30 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             pullTimeLeft = 0f; // round over / countdown: cancel the pull
         }
 
+        // Fell out of the map: back to the last place with solid ground.
+        if (transform.position.y < safePosition.y - FallRescueDepth)
+        {
+            Debug.LogWarning("PROJECT OVERDRIVE [Move]: fell out of the map at " + transform.position
+                + " (scene " + gameObject.scene.name + "), putting the player back to " + safePosition);
+            TeleportTo(safePosition + Vector3.up * 0.3f, false, 0f);
+            safePosition -= Vector3.up * 0.3f;
+            return;
+        }
+
+        // No ground anywhere below (the map is still loading on this machine): do not start falling.
+        bool floorBelow = characterController.isGrounded || HasFloorBelow();
+        if (!floorBelow)
+        {
+            if (!waitingForFloor)
+                Debug.LogWarning("PROJECT OVERDRIVE [Move]: no floor below " + transform.position + ", waiting.");
+
+            waitingForFloor = true;
+            verticalVelocity = 0f;
+            return;
+        }
+
+        waitingForFloor = false;
+
         // Frozen during the round countdown (looking around stays possible).
         bool movementAllowed = MatchManager.MovementAllowed;
         Vector2 input = movementAllowed ? moveInput : Vector2.zero;
@@ -380,6 +431,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         Vector3 actual = characterController.velocity;
         PlanarSpeed = new Vector2(actual.x, actual.z).magnitude;
         IsAirborne = !grounded;
+
+        if (characterController.isGrounded && HasFloorBelow())
+            safePosition = transform.position;
     }
 
     private void CreateLocalCamera()
