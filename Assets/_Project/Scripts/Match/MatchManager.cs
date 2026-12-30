@@ -37,7 +37,7 @@ public sealed class MatchManager : NetworkBehaviour
 
     [Header("Rules")]
     [SerializeField, Min(1)] private int roundsToWin = 5;
-    [SerializeField, Min(1f)] private float countdownSeconds = 5f;
+    [SerializeField, Min(1f)] private float buyPhaseSeconds = 20f;
     [SerializeField, Min(1f)] private float roundEndSeconds = 5f;
     [SerializeField, Min(1f)] private float matchEndSeconds = 10f;
     [SerializeField, Min(1)] private int minPlayersPerTeam = 1;
@@ -642,7 +642,7 @@ public sealed class MatchManager : NetworkBehaviour
         roundNumber.Value++;
         roundWinner.Value = -1;
         phase.Value = MatchPhase.Countdown;
-        phaseEndsAt.Value = NetworkManager.ServerTime.Time + countdownSeconds;
+        phaseEndsAt.Value = NetworkManager.ServerTime.Time + buyPhaseSeconds;
 
         // Everybody gets a fresh player object (full HP) at their team spawn.
         foreach (ulong clientId in new List<ulong>(teamByClient.Keys))
@@ -1196,7 +1196,7 @@ public sealed class MatchManager : NetworkBehaviour
                 status = "AGENT SELECT  -  " + Mathf.CeilToInt(remaining);
                 break;
             case MatchPhase.Countdown:
-                status = $"ROUND {roundNumber.Value}  -  STARTS IN {Mathf.CeilToInt(remaining)}";
+                status = $"ROUND {roundNumber.Value}  -  BUY PHASE  {Mathf.CeilToInt(remaining)}";
                 break;
             case MatchPhase.Live:
                 status = GetLiveStatus();

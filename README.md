@@ -19,7 +19,7 @@ Two teams (ALPHA / BRAVO), server-authoritative, first team to **5 round wins** 
 - Every death inside a round makes that player's next respawn longer: 3 s, 7 s, 12 s, 18 s, 25 s, 33 s ... (each step is 1 s more than the one before). Resets every round.
 - No time limit. A **shrinking zone** starts closing 20 s after round start; everyone outside takes damage.
 - **Capture zones** (speed / damage buff) are held by standing alone inside. They only give team buffs and do not win rounds.
-- 5 s freeze countdown at round start; no damage or shooting outside waiting/live; no friendly fire.
+- 20 s buy phase (movement frozen) at round start; no damage or shooting outside waiting/live; no friendly fire.
 - The match starts automatically once there is at least one player per team. It begins with the **agent select** (see below), then round 1.
 
 Setup: `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (creates the player prefab), then
