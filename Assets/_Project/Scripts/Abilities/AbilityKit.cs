@@ -236,7 +236,7 @@ public sealed class SoulCardAbility : AbilityDefinition
     public const float FireRateBuff = 1.2f;
 
     public override string DisplayName => "SOUL CARD";
-    public override string Description => "Kills drop a card: heal 70 HP or buff for 6 s";
+    public override string Description => "Kills drop a card (F pulls it): heal or buff";
     public override int Cost => 0;
     public override int DefaultCharges => 0;
     public override int MaxCharges => 0;

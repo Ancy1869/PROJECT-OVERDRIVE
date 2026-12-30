@@ -85,9 +85,10 @@ Slots: **Q** Dead Man's Hand, **E** Soul Card, **C** Shadow Shuffle, **X** House
   `NetworkHitscanWeapon` is checked, `DeadMansHandServer.TryShootCard`). The card positions are a pure function of seed and time (`DeadMansSwarmMath`), so only a
   start message and "card shot" messages are sent. The swarm ends when the victim dies or the round is reset. The voice line (Ability0) is only spoken when the
   cards kill the victim, and then replaces the normal kill line (`AbilityDefinition.VoiceOnCast`).
-- **Soul Card (E, no charges, no cost):** every kill drops a card above the corpse. It is pulled in automatically when Cardtrick is within 7 m (waits 14 s on
-  the ground), then lies at the right edge of the screen for **10 s**. **E** takes it in hand, **right click** switches HEAL (+70 HP) / BUFF (6 s: +30 % damage,
-  +15 % speed, +20 % fire rate), **left click** uses it, **E** puts it away. One stored card at a time. The weapon does not fire while a card is in hand.
+- **Soul Card (E, no charges, no cost):** every kill drops a card above the corpse (stays 14 s). **Aim at it and press F** to pull it in from up to 30 m
+  (like Hush's Telekinesis; walls block it), or walk over it. It then lies at the right edge of the screen for **10 s**. **E** takes it in hand, **right click**
+  switches HEAL (+70 HP) / BUFF (6 s: +30 % damage, +15 % speed, +20 % fire rate), **left click** uses it, **E** puts it away. One stored card at a time. The
+  weapon does not fire while a card is in hand. Cards from kills inside House of Cards come back with Cardtrick.
 - **Shadow Shuffle (C):** throws a card in an arc up to 14 m along the crosshair (stops at walls, needs room for the player). The card hangs in the air for
   0.4 s, then the player is **pulled** to it within 0.12-0.3 s (`NetworkFirstPersonController.PullTo`; the owner moves itself, walls still stop the pull).
   You can keep moving during the wait; the pull starts from wherever you are. Dying or the round ending cancels it.

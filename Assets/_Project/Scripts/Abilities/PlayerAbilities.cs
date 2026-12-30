@@ -19,7 +19,8 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private const float EyeHeight = 0.7f;
 
     // ---- Soul Card tuning
-    private const float SoulPullRadius = 7f;
+    private const float SoulPullRange = 30f;          // F while aiming at a card pulls it in (like Hush's Telekinesis)
+    private const float SoulTouchRadius = 1.5f;       // walking over a card picks it up too
     private const float SoulDropLifetime = 14f;
     private const float SoulCardHoldSeconds = 10f;
 
@@ -85,6 +86,7 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private int soulInputFrame = -1;
     private bool waitForMouseRelease;
     private readonly Dictionary<int, GameObject> localDrops = new Dictionary<int, GameObject>();
+    private int aimedSoulDrop = -1;   // owner side: the card under the crosshair
 
     // ---- owner-side House of Cards banner
     private float arenaHudUntil;
@@ -245,6 +247,7 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (Keyboard.current.cKey.wasPressedThisFrame) RequestUse(2);
         if (Keyboard.current.xKey.wasPressedThisFrame) RequestUse(HeroKit.UltimateSlot);
 
+        OwnerUpdateSoulPull();
         OwnerUpdateSoulCard();
     }
 
@@ -1090,16 +1093,171 @@ public sealed class PlayerAbilities : NetworkBehaviour
             if (serverHasCard)
                 continue;
 
-            if (Vector3.Distance(myPosition, drop.Position) > SoulPullRadius)
+            if (Vector3.Distance(myPosition, drop.Position) <= SoulTouchRadius)
+                ServerTakeSoulDrop(i);
+        }
+    }
+
+    private void ServerTakeSoulDrop(int index)
+    {
+        SoulDrop drop = soulDrops[index];
+        soulDrops.RemoveAt(index);
+
+        serverHasCard = true;
+        serverCardExpiresAt = Time.time + SoulCardHoldSeconds;
+
+        SoulCardRemovedRpc(drop.Id, true);
+        SoulCardStateRpc(true, SoulCardHoldSeconds);
+        ServerSay(VoiceEvent.Ability1);
+    }
+
+    /// <summary>The owner aimed at a card and pressed F: the server checks it and pulls the card in.</summary>
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable)]
+    private void PullSoulCardRpc(int id, Vector3 origin, Vector3 direction)
+    {
+        if (!IsServer || !IsSpawned || serverHasCard || !MatchManager.CombatAllowed)
+            return;
+
+        NetworkPlayerHealth health = Health;
+        if (health == null || health.CurrentHealth <= 0)
+            return;
+
+        // The eye position comes from the owner, so it has to be close to where the server sees them.
+        if (Vector3.Distance(origin, transform.position + Vector3.up * EyeHeight) > 4f)
+            return;
+
+        for (int i = 0; i < soulDrops.Count; i++)
+        {
+            if (soulDrops[i].Id != id)
                 continue;
 
-            soulDrops.RemoveAt(i);
-            serverHasCard = true;
-            serverCardExpiresAt = Time.time + SoulCardHoldSeconds;
+            // A little more generous than the client, the card bobs and messages take time.
+            if (IsAimingAtCard(origin, direction.normalized, soulDrops[i].Position, 1.5f, out _))
+                ServerTakeSoulDrop(i);
 
-            SoulCardRemovedRpc(drop.Id, true);
-            SoulCardStateRpc(true, SoulCardHoldSeconds);
-            ServerSay(VoiceEvent.Ability1);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Server only: cards from kills inside a House of Cards arena come home with the winner,
+    /// otherwise they would lie unreachable far below the map.
+    /// </summary>
+    public void ServerRecoverSoulDrops(Vector3 returnPosition)
+    {
+        if (!IsServer || !IsSpawned)
+            return;
+
+        int recovered = 0;
+        for (int i = 0; i < soulDrops.Count; i++)
+        {
+            SoulDrop drop = soulDrops[i];
+            if (!HouseOfCardsArena.Contains(drop.Position))
+                continue;
+
+            float angle = recovered * 2.1f;
+            recovered++;
+
+            drop.Position = returnPosition + new Vector3(Mathf.Cos(angle) * 0.9f, 0.5f, Mathf.Sin(angle) * 0.9f);
+            drop.ExpiresAt = Time.time + SoulDropLifetime;
+            soulDrops[i] = drop;
+
+            SoulCardMovedRpc(drop.Id, drop.Position);
+        }
+    }
+
+    [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
+    private void SoulCardMovedRpc(int id, Vector3 position)
+    {
+        if (!localDrops.TryGetValue(id, out GameObject visual) || visual == null)
+            return;
+
+        visual.transform.position = position;
+
+        CardFxPiece piece = visual.GetComponent<CardFxPiece>();
+        if (piece != null)
+            piece.Anchor = position;
+    }
+
+    /// <summary>Is the card within range, close to the view ray and not behind a wall?</summary>
+    private bool IsAimingAtCard(Vector3 origin, Vector3 direction, Vector3 card, float tolerance, out float offRay)
+    {
+        offRay = float.MaxValue;
+
+        Vector3 toCard = card - origin;
+        float along = Vector3.Dot(toCard, direction);
+        if (along <= 0f || toCard.magnitude > SoulPullRange)
+            return false;
+
+        offRay = (toCard - direction * along).magnitude;
+        if (offRay > tolerance)
+            return false;
+
+        // Only the world blocks (players are NetworkObjects and do not hide a card).
+        RaycastHit[] hits = Physics.RaycastAll(
+            origin, toCard.normalized, toCard.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            if (hits[i].collider.GetComponentInParent<NetworkObject>() == null)
+                return false;
+        }
+
+        return true;
+    }
+
+    private void OwnerUpdateSoulPull()
+    {
+        aimedSoulDrop = -1;
+
+        Camera view = Camera.main;
+        if (view == null || localDrops.Count == 0)
+            return;
+
+        Vector3 origin = view.transform.position;
+        Vector3 direction = view.transform.forward;
+        float best = float.MaxValue;
+
+        foreach (KeyValuePair<int, GameObject> entry in localDrops)
+        {
+            if (entry.Value == null)
+                continue;
+
+            if (IsAimingAtCard(origin, direction, entry.Value.transform.position, 0.9f, out float offRay) && offRay < best)
+            {
+                best = offRay;
+                aimedSoulDrop = entry.Key;
+            }
+        }
+
+        if (aimedSoulDrop >= 0 && !SoulCardReady && Keyboard.current.fKey.wasPressedThisFrame)
+            PullSoulCardRpc(aimedSoulDrop, origin, direction);
+    }
+
+    private void DrawSoulDropPrompts()
+    {
+        Camera view = Camera.main;
+        if (view == null || localDrops.Count == 0)
+            return;
+
+        EnsureCardStyles();
+        cardTitleStyle.fontSize = Mathf.RoundToInt(14f * Mathf.Clamp(Screen.height / 720f, 0.7f, 2f));
+
+        foreach (KeyValuePair<int, GameObject> entry in localDrops)
+        {
+            if (entry.Value == null)
+                continue;
+
+            Vector3 world = entry.Value.transform.position;
+            Vector3 screen = view.WorldToScreenPoint(world + Vector3.up * 0.6f);
+            if (screen.z <= 0f)
+                continue;
+
+            string text = Mathf.RoundToInt(Vector3.Distance(view.transform.position, world)) + " m";
+            if (entry.Key == aimedSoulDrop)
+                text = SoulCardReady ? "USE YOUR CARD FIRST" : "[F] PULL IN";
+
+            GUI.Label(new Rect(screen.x - 100f, Screen.height - screen.y - 14f, 200f, 28f), text, cardTitleStyle);
         }
     }
 
@@ -1302,6 +1460,7 @@ public sealed class PlayerAbilities : NetworkBehaviour
             return;
 
         DrawSonarMarkers();
+        DrawSoulDropPrompts();
         DrawSoulCard();
         DrawArenaBanner();
     }

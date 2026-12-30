@@ -367,6 +367,8 @@ public static class HouseOfCards
 
             abilities.ServerCardSwirl(participant.Health.transform.position);
             abilities.ServerTeleport(participant.ReturnPosition, participant.ReturnYaw);
+            if (participant.IsCaster)
+                abilities.ServerRecoverSoulDrops(participant.ReturnPosition);
             abilities.ServerShowArenaBanner(0f, participant.IsCaster);
             abilities.ServerCardSwirl(participant.ReturnPosition);
         }
