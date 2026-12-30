@@ -136,6 +136,9 @@ public sealed class MatchManager : NetworkBehaviour
     /// <summary>True while this machine's player is alive (not dead / waiting to respawn).</summary>
     public static bool LocalPlayerAlive => localPlayerAlive;
 
+    /// <summary>Team of this machine's player, -1 outside of a match.</summary>
+    public static int LocalTeam => localTeam;
+
     public static void SetLocalTeam(int team)
     {
         if (team >= 0)

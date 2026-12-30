@@ -90,6 +90,8 @@ windows on one PC: only the window with focus receives keys; the cursor lock is 
 A killed player falls over as a body (8 s, no collision) and the player who died sees it from a camera that moves up and back until the respawn
 (`DeathEffects.cs`; cosmetic, local on every machine). Without a hero model the body is the team-coloured capsule.
 
+After 2 s on the own body the camera follows a living teammate during the round (**Space** switches). Enemies cannot be watched.
+
 ## CARDTRICK (card magician)
 Slots: **Q** Dead Man's Hand, **E** Soul Card, **C** Shadow Shuffle, **X** House of Cards. Weapons: **1** Rapid Deal, **2** Razor Cards. Code: `AbilityKit.cs`
 (definitions), `PlayerAbilities.cs` (logic), `DeadMansHandCards.cs` (card swarm), `HouseOfCards.cs` (ultimate), `CardFx.cs` (visual effects). All numbers are first drafts.
