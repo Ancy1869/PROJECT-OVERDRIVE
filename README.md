@@ -56,6 +56,10 @@ Defined in `Assets/_Project/Scripts/Heroes/HeroCatalog.cs` (health, speed, weapo
 
 Values are first drafts for testing, not balanced. Scenes without a hero applied (e.g. Test Arena) keep the old values from the Inspector.
 
+## Kill feed and scoreboard
+Kills show at the top right for 6 s (own name is **YOU**, zone deaths are **ZONE**). Hold **Tab** for the scoreboard: hero, kills and deaths per team,
+counted per match (`ScoreBoard.cs`).
+
 ## Weapons and ammo
 **Spray:** automatic weapons with the SMG or rifle class (Rapid Deal, Carbine, future ones) follow a fixed recoil pattern (`SprayPattern.cs`): climb, then
 sway left and right; the view follows half way, pull down to compensate, releasing the trigger resets it. **Bullet holes** stay on walls and floors for 25 s

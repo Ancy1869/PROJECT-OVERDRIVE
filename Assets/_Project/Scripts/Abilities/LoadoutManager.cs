@@ -11,6 +11,8 @@ public sealed class PlayerLoadout
     public int ultPoints;
     public bool hasWeapon;      // bought the hero weapon
     public bool weaponUnused;   // bought while dead, not carried yet
+    public int kills;
+    public int deaths;
     public readonly int[] charges = new int[HeroKit.AbilityCount];
 }
 
@@ -100,17 +102,20 @@ public sealed class LoadoutManager : NetworkBehaviour
         }
 
         loadouts.Clear();
+        ScoreBoard.Clear();
     }
 
     private void HandleClientConnected(ulong clientId)
     {
         GetOrCreate(clientId);
         ServerSync(clientId);
+        ServerSendScores();
     }
 
     private void HandleClientDisconnected(ulong clientId)
     {
         loadouts.Remove(clientId);
+        ServerSendScores();
     }
 
     private PlayerLoadout GetOrCreate(ulong clientId)
@@ -152,6 +157,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         loadout.heroId = heroId;
         ApplyDefaultCharges(loadout);
         ServerSync(clientId);
+        ServerSendScores();
     }
 
     /// <summary>New match: fresh credits, default charges, empty ultimate. Hero choice is kept.</summary>
@@ -166,10 +172,13 @@ public sealed class LoadoutManager : NetworkBehaviour
             loadout.ultPoints = 0;
             loadout.hasWeapon = false;
             loadout.weaponUnused = false;
+            loadout.kills = 0;
+            loadout.deaths = 0;
             ApplyDefaultCharges(loadout);
         }
 
         ServerSyncAll();
+        ServerSendScores();
     }
 
     /// <summary>New round: abilities recharge to their default charges (bought extras stay).</summary>
@@ -188,6 +197,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         }
 
         ServerSyncAll();
+        ServerSendScores();
     }
 
     /// <summary>Server only: a player object gets its weapon; true if the hero weapon was bought.</summary>
@@ -247,9 +257,12 @@ public sealed class LoadoutManager : NetworkBehaviour
         PlayerLoadout killer = GetOrCreate(killerClientId);
         killer.credits = Mathf.Min(maxCredits, killer.credits + killCredits);
         killer.ultPoints = Mathf.Min(ultPointsRequired, killer.ultPoints + ultPointsPerKill);
+        killer.kills++;
         ServerSync(killerClientId);
 
-        ServerRegisterDeath(victimClientId);
+        ServerCountDeath(victimClientId);
+        ServerSendKillFeed(true, killerClientId, victimClientId);
+        ServerSendScores();
 
         // Kill effects and voice lines of the killer's hero (nothing happens if the killer is gone).
         PlayerAbilities killerAbilities = PlayerAbilities.FindFor(killerClientId);
@@ -263,7 +276,15 @@ public sealed class LoadoutManager : NetworkBehaviour
         if (!IsServer)
             return;
 
+        ServerCountDeath(victimClientId);
+        ServerSendKillFeed(false, 0, victimClientId);
+        ServerSendScores();
+    }
+
+    private void ServerCountDeath(ulong victimClientId)
+    {
         PlayerLoadout victim = GetOrCreate(victimClientId);
+        victim.deaths++;
         victim.credits = Mathf.Min(maxCredits, victim.credits + deathCredits);
         victim.ultPoints = Mathf.Min(ultPointsRequired, victim.ultPoints + ultPointsPerDeath);
         ServerSync(victimClientId);
@@ -301,6 +322,64 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         ServerSync(clientId);
         return true;
+    }
+
+    // ---------------------------------------------------------- score and kill feed
+
+    private void ServerSendKillFeed(bool hasKiller, ulong killerClientId, ulong victimClientId)
+    {
+        if (!IsSpawned)
+            return;
+
+        MatchManager match = MatchManager.Instance;
+        KillFeedRpc(
+            hasKiller,
+            killerClientId,
+            hasKiller ? GetOrCreate(killerClientId).heroId : 0,
+            hasKiller && match != null ? match.ServerGetTeam(killerClientId) : -1,
+            victimClientId,
+            GetOrCreate(victimClientId).heroId,
+            match != null ? match.ServerGetTeam(victimClientId) : -1);
+    }
+
+    /// <summary>Sends the whole table (a handful of players) so late joiners are never behind.</summary>
+    private void ServerSendScores()
+    {
+        if (!IsServer || !IsSpawned)
+            return;
+
+        MatchManager match = MatchManager.Instance;
+        int count = loadouts.Count;
+        ulong[] ids = new ulong[count];
+        int[] teams = new int[count];
+        int[] heroes = new int[count];
+        int[] kills = new int[count];
+        int[] deaths = new int[count];
+
+        int i = 0;
+        foreach (KeyValuePair<ulong, PlayerLoadout> entry in loadouts)
+        {
+            ids[i] = entry.Key;
+            teams[i] = match != null ? match.ServerGetTeam(entry.Key) : -1;
+            heroes[i] = entry.Value.heroId;
+            kills[i] = entry.Value.kills;
+            deaths[i] = entry.Value.deaths;
+            i++;
+        }
+
+        ScoresRpc(ids, teams, heroes, kills, deaths);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void ScoresRpc(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths)
+    {
+        ScoreBoard.SetRows(ids, teams, heroes, kills, deaths);
+    }
+
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
+    private void KillFeedRpc(bool hasKiller, ulong killerId, int killerHero, int killerTeam, ulong victimId, int victimHero, int victimTeam)
+    {
+        ScoreBoard.AddKill(hasKiller, killerId, killerHero, killerTeam, victimId, victimHero, victimTeam);
     }
 
     // ---------------------------------------------------------------------- buying
@@ -504,6 +583,8 @@ public sealed class LoadoutManager : NetworkBehaviour
             return;
 
         EnsureStyles();
+
+        ScoreBoard.Draw(NetworkManager.LocalClientId);
 
         GUI.Label(
             new Rect(Screen.width - 260f, 12f, 240f, 26f),
