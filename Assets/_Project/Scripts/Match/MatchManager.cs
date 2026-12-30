@@ -6,7 +6,7 @@ using UnityEngine;
 public enum MatchPhase
 {
     Waiting = 0,    // not enough players: free practice, quick respawns
-    Countdown = 1,  // everybody spawned at their team spawn, movement frozen
+    Countdown = 1,  // everybody spawned at their team spawn, free to move inside the own spawn
     Live = 2,       // round running
     RoundEnd = 3,   // short pause, winner shown
     MatchEnd = 4,   // a team reached the target score
@@ -48,6 +48,13 @@ public sealed class MatchManager : NetworkBehaviour
     [SerializeField, Min(0.5f)] private float heroSelectAllLockedSeconds = 1.5f;
     [Tooltip("A hero can only be picked by one player per team (as long as there are enough heroes).")]
     [SerializeField] private bool uniqueHeroesPerTeam = true;
+
+    [Header("Spawn barriers (buy phase)")]
+    [Tooltip("Distance of the barriers from the middle of the map (x axis), one per team side.")]
+    [SerializeField, Min(0f)] private float spawnBarrierX = 10f;
+    [Tooltip("Width of the spawn exit the barrier closes (z axis).")]
+    [SerializeField, Min(0.5f)] private float spawnBarrierWidth = 6f;
+    [SerializeField, Min(2f)] private float spawnBarrierHeight = 4f;
 
     [Header("Shrinking zone (replaces a round time limit)")]
     [SerializeField] private Vector3 zoneCenter = Vector3.zero;
@@ -97,6 +104,7 @@ public sealed class MatchManager : NetworkBehaviour
     private const float ZoneTickSeconds = 0.5f;
     private LineRenderer zoneRingGround;
     private LineRenderer zoneRingTop;
+    private readonly GameObject[] spawnBarriers = new GameObject[TeamCount];
 
     private GUIStyle boxStyle;
     private GUIStyle scoreStyle;
@@ -106,10 +114,6 @@ public sealed class MatchManager : NetworkBehaviour
     private string lastSpawnIssue;
 
     // ------------------------------------------------------------ static helpers
-
-    /// <summary>No MatchManager in the scene = always allowed (legacy test behaviour).</summary>
-    public static bool MovementAllowed =>
-        Instance == null || Instance.phase.Value != MatchPhase.Countdown;
 
     /// <summary>Shooting and taking damage are only possible while waiting or live.</summary>
     public static bool CombatAllowed =>
@@ -192,6 +196,7 @@ public sealed class MatchManager : NetworkBehaviour
 
         StopAllCoroutines();
         DestroyZoneVisuals();
+        DestroySpawnBarriers();
         pendingSpawns.Clear();
         teamByClient.Clear();
         deathsThisRound.Clear();
@@ -204,6 +209,7 @@ public sealed class MatchManager : NetworkBehaviour
             return;
 
         UpdateZoneVisual();
+        UpdateSpawnBarriers();
 
         if (!IsServer)
             return;
@@ -869,6 +875,39 @@ public sealed class MatchManager : NetworkBehaviour
         float radius = phase.Value == MatchPhase.Live ? GetZoneRadius() : zoneStartRadius;
         ZoneVisuals.SetRing(zoneRingGround, zoneCenter + Vector3.up * 0.15f, radius);
         ZoneVisuals.SetRing(zoneRingTop, zoneCenter + Vector3.up * 3f, radius);
+    }
+
+    /// <summary>Local on every machine: the spawn exits are closed while the buy phase runs.</summary>
+    private void UpdateSpawnBarriers()
+    {
+        bool closed = phase.Value == MatchPhase.Countdown;
+
+        for (int team = 0; team < TeamCount; team++)
+        {
+            if (spawnBarriers[team] == null)
+            {
+                if (!closed)
+                    continue;
+
+                // ALPHA spawns on the -x side, BRAVO on the +x side.
+                float x = zoneCenter.x + (team == 0 ? -spawnBarrierX : spawnBarrierX);
+                spawnBarriers[team] = SpawnBarrier.Create(
+                    gameObject.scene, "Spawn Barrier " + GetTeamName(team),
+                    new Vector3(x, zoneCenter.y, zoneCenter.z),
+                    spawnBarrierWidth, spawnBarrierHeight, GetTeamColor(team));
+            }
+
+            spawnBarriers[team].SetActive(closed);
+        }
+    }
+
+    private void DestroySpawnBarriers()
+    {
+        foreach (GameObject barrier in spawnBarriers)
+        {
+            if (barrier != null)
+                Destroy(barrier);
+        }
     }
 
     private void DestroyZoneVisuals()

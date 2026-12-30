@@ -382,10 +382,6 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         waitingForFloor = false;
 
-        // Frozen during the round countdown (looking around stays possible).
-        bool movementAllowed = MatchManager.MovementAllowed;
-        Vector2 input = movementAllowed ? moveInput : Vector2.zero;
-
         jumpBufferTimer = Mathf.Max(0f, jumpBufferTimer - deltaTime);
         bool grounded = IsGroundedReliable();
         if (grounded)
@@ -397,7 +393,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         // Brief input buffer and coyote window smooth out grounded-state flicker.
         bool canJump = Time.time - lastGroundedTime <= 0.12f;
-        if (jumpRequested && jumpBufferTimer > 0f && movementAllowed && canJump)
+        if (jumpRequested && jumpBufferTimer > 0f && canJump)
         {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             jumpBufferTimer = 0f;
@@ -408,7 +404,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         verticalVelocity += gravity * deltaTime;
 
         Vector3 horizontal = Quaternion.Euler(0f, localYaw, 0f)
-            * new Vector3(input.x, 0f, input.y);
+            * new Vector3(moveInput.x, 0f, moveInput.y);
 
         // Team speed buff from held capture zones (1 = no buff).
         float speedMultiplier = health != null ? CaptureZone.GetSpeedMultiplier(health.Team) : 1f;
