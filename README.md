@@ -86,6 +86,10 @@ in the Console if the prefab had a different setting), so an outdated prefab can
 screen says why (window without focus, mouse free, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
 windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
 
+## Maps
+
+Picked in the lobby: **SKIRMISH** (40 x 24 m, saved in the scene) or **FOUNDRY** (80 x 56 m, three lanes, built in code by `GameMaps.cs`). Only players with the same choice are matched. Outside the zone you take 15 damage per second.
+
 ## Headshots
 
 Weapon hits on the top of the body deal double damage and play a higher hit sound.

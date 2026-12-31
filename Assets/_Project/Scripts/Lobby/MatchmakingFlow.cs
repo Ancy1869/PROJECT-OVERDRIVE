@@ -151,11 +151,15 @@ public sealed class MatchmakingFlow : MonoBehaviour
             state = MatchmakingState.Searching;
             message = "Searching for a match...";
 
+            // Only players who picked the same map are matched.
+            string map = GameMaps.Selected.ToString();
+
             QuickJoinOptions quickJoinOptions = new QuickJoinOptions
             {
                 Filters = new List<FilterOption>
                 {
-                    new FilterOption(FilterField.AvailableSlots, "1", FilterOperation.GreaterOrEqual)
+                    new FilterOption(FilterField.AvailableSlots, "1", FilterOperation.GreaterOrEqual),
+                    new FilterOption(FilterField.StringIndex1, map, FilterOperation.Equal)
                 },
                 Timeout = TimeSpan.FromSeconds(QuickJoinTimeoutSeconds),
                 CreateSession = true // nobody found: create one and become the host
@@ -164,7 +168,11 @@ public sealed class MatchmakingFlow : MonoBehaviour
             SessionOptions sessionOptions = new SessionOptions
             {
                 MaxPlayers = PlayersPerMatch,
-                Type = "Session"
+                Type = "Session",
+                SessionProperties = new Dictionary<string, SessionProperty>
+                {
+                    { "map", new SessionProperty(map, VisibilityPropertyOptions.Public, PropertyIndex.String1) }
+                }
             }.WithRelayNetwork();
 
             ISession joined = await MultiplayerService.Instance.MatchmakeSessionAsync(quickJoinOptions, sessionOptions);
@@ -679,6 +687,18 @@ public sealed class MatchmakingFlow : MonoBehaviour
                 CancelSearchOrLeave();
         }
 
+        GUI.enabled = !busy;
+        for (int i = 0; i < GameMaps.Names.Length; i++)
+        {
+            bool picked = GameMaps.Selected == i;
+            Rect mapRect = new Rect(centerX - 230f + i * 235f, top + 180f, 225f, 36f);
+
+            if (GUI.Button(mapRect, picked ? "> " + GameMaps.Names[i] + " <" : GameMaps.Names[i]) && !picked)
+                GameMaps.Selected = i;
+        }
+
+        GUI.enabled = true;
+
         string status = message;
         if (state == MatchmakingState.WaitingForPlayers && session != null)
         {
@@ -687,9 +707,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
         }
 
         if (!string.IsNullOrEmpty(status))
-            GUI.Label(new Rect(centerX - 300f, top + 185f, 600f, 110f), status, textStyle);
+            GUI.Label(new Rect(centerX - 300f, top + 228f, 600f, 90f), status, textStyle);
 
-        if (GUI.Button(new Rect(centerX - 80f, top + 305f, 160f, 36f), "SETTINGS  [ESC]"))
+        if (GUI.Button(new Rect(centerX - 80f, top + 330f, 160f, 36f), "SETTINGS  [ESC]"))
             SettingsMenu.Open();
     }
 

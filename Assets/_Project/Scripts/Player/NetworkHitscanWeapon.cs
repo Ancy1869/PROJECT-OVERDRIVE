@@ -730,7 +730,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 continue;
             }
 
-            if (hitWorld && weapon.Sound != WeaponSound.Card)
+            if (hitWorld)
             {
                 impactPoints.Add(surface.point);
                 impactNormals.Add(surface.normal);
@@ -785,7 +785,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         }
 
         if (impactPoints.Count > 0)
-            BulletImpactRpc(impactPoints.ToArray(), impactNormals.ToArray());
+            BulletImpactRpc(impactPoints.ToArray(), impactNormals.ToArray(), weapon.Sound == WeaponSound.Card);
 
         if (anyHit || cardShot)
             ConfirmHitRpc(anyKill, anyHeadshot);
@@ -868,10 +868,15 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     }
 
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Unreliable)]
-    private void BulletImpactRpc(Vector3[] points, Vector3[] normals)
+    private void BulletImpactRpc(Vector3[] points, Vector3[] normals, bool cards)
     {
         for (int i = 0; i < points.Length && i < normals.Length; i++)
-            BulletHoles.Add(points[i], normals[i]);
+        {
+            if (cards)
+                BulletHoles.AddCardSlit(points[i], normals[i]);
+            else
+                BulletHoles.Add(points[i], normals[i]);
+        }
     }
 
     /// <summary>

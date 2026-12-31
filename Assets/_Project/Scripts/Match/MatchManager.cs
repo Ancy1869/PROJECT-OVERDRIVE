@@ -65,7 +65,7 @@ public sealed class MatchManager : NetworkBehaviour
     [SerializeField, Min(0f)] private float zoneStartDelaySeconds = 20f;
     [SerializeField, Min(1f)] private float zoneShrinkSeconds = 70f;
     [Tooltip("Damage per second for everyone outside the zone.")]
-    [SerializeField, Min(1f)] private float zoneDamagePerSecond = 6f;
+    [SerializeField, Min(1f)] private float outsideZoneDamagePerSecond = 15f;
 
     [Header("Respawn (inside a live round)")]
     [Tooltip("Respawn time after the first death of a round.")]
@@ -104,7 +104,11 @@ public sealed class MatchManager : NetworkBehaviour
     private const float ZoneTickSeconds = 0.5f;
     private LineRenderer zoneRingGround;
     private LineRenderer zoneRingTop;
-    private readonly GameObject[] spawnBarriers = new GameObject[TeamCount];
+    private readonly List<GameObject> spawnBarriers = new List<GameObject>();
+    private float[] spawnExitZ = { 0f };
+
+    // Which map is played (see GameMaps), decided by the host.
+    private readonly NetworkVariable<int> mapId = new NetworkVariable<int>(GameMaps.Skirmish);
 
     private GUIStyle boxStyle;
     private GUIStyle scoreStyle;
@@ -166,6 +170,13 @@ public sealed class MatchManager : NetworkBehaviour
     {
         Instance = this;
 
+        // The map first: the server needs its spawn points before anybody is spawned.
+        if (IsServer)
+            mapId.Value = GameMaps.Selected;
+
+        mapId.OnValueChanged += HandleMapChanged;
+        ApplyMap(mapId.Value);
+
         // The agent select screen is local UI, every machine (host and clients) gets it.
         if (!Application.isBatchMode && GetComponent<HeroSelectScreen>() == null)
             gameObject.AddComponent<HeroSelectScreen>();
@@ -190,6 +201,8 @@ public sealed class MatchManager : NetworkBehaviour
     {
         if (Instance == this)
             Instance = null;
+
+        mapId.OnValueChanged -= HandleMapChanged;
 
         if (IsServer && NetworkManager != null)
         {
@@ -772,7 +785,7 @@ public sealed class MatchManager : NetworkBehaviour
             return;
 
         lastZoneTick = now;
-        int damage = Mathf.Max(1, Mathf.RoundToInt(zoneDamagePerSecond * ZoneTickSeconds));
+        int damage = Mathf.Max(1, Mathf.RoundToInt(outsideZoneDamagePerSecond * ZoneTickSeconds));
 
         // Copy: a lethal tick removes the player from 'alive' while we iterate.
         foreach (ulong clientId in new List<ulong>(alive))
@@ -885,22 +898,27 @@ public sealed class MatchManager : NetworkBehaviour
     {
         bool closed = phase.Value == MatchPhase.Countdown;
 
-        for (int team = 0; team < TeamCount; team++)
+        if (closed && spawnBarriers.Count == 0)
         {
-            if (spawnBarriers[team] == null)
+            for (int team = 0; team < TeamCount; team++)
             {
-                if (!closed)
-                    continue;
-
                 // ALPHA spawns on the -x side, BRAVO on the +x side.
                 float x = zoneCenter.x + (team == 0 ? -spawnBarrierX : spawnBarrierX);
-                spawnBarriers[team] = SpawnBarrier.Create(
-                    gameObject.scene, "Spawn Barrier " + GetTeamName(team),
-                    new Vector3(x, zoneCenter.y, zoneCenter.z),
-                    spawnBarrierWidth, spawnBarrierHeight, GetTeamColor(team));
-            }
 
-            spawnBarriers[team].SetActive(closed);
+                foreach (float exitZ in spawnExitZ)
+                {
+                    spawnBarriers.Add(SpawnBarrier.Create(
+                        gameObject.scene, "Spawn Barrier " + GetTeamName(team),
+                        new Vector3(x, zoneCenter.y, zoneCenter.z + exitZ),
+                        spawnBarrierWidth, spawnBarrierHeight, GetTeamColor(team)));
+                }
+            }
+        }
+
+        foreach (GameObject barrier in spawnBarriers)
+        {
+            if (barrier != null)
+                barrier.SetActive(closed);
         }
     }
 
@@ -911,6 +929,38 @@ public sealed class MatchManager : NetworkBehaviour
             if (barrier != null)
                 Destroy(barrier);
         }
+
+        spawnBarriers.Clear();
+    }
+
+    /// <summary>Every machine: turns the scene into the chosen map and adapts the rules to its size.</summary>
+    private void ApplyMap(int map)
+    {
+        if (map != GameMaps.Foundry)
+            return; // the scene already is the small map
+
+        FoundryMap.Build(gameObject.scene);
+
+        zoneStartRadius = FoundryMap.ZoneStartRadius;
+        zoneEndRadius = FoundryMap.ZoneEndRadius;
+        zoneStartDelaySeconds = FoundryMap.ZoneStartDelaySeconds;
+        zoneShrinkSeconds = FoundryMap.ZoneShrinkSeconds;
+
+        spawnBarrierX = FoundryMap.SpawnWallX;
+        spawnBarrierWidth = FoundryMap.ExitWidth;
+        spawnExitZ = FoundryMap.ExitZ;
+        DestroySpawnBarriers();
+
+        foreach (CaptureZone zone in FindObjectsByType<CaptureZone>(FindObjectsSortMode.None))
+        {
+            Vector3 position = zone.transform.position;
+            zone.MoveTo(new Vector3(0f, position.y, position.z < 0f ? -FoundryMap.CaptureZoneZ : FoundryMap.CaptureZoneZ));
+        }
+    }
+
+    private void HandleMapChanged(int previous, int current)
+    {
+        ApplyMap(current);
     }
 
     private void DestroyZoneVisuals()

@@ -57,6 +57,15 @@ public sealed class CaptureZone : NetworkBehaviour
         radius = Mathf.Max(0.5f, zoneRadius);
     }
 
+    /// <summary>Local: used when another map than the one saved in the scene is played.</summary>
+    public void MoveTo(Vector3 position)
+    {
+        transform.position = position;
+
+        if (ring != null)
+            ZoneVisuals.SetRing(ring, position + Vector3.up * 0.15f, radius);
+    }
+
     // ------------------------------------------------- buffs (read on the server)
 
     public static float GetSpeedMultiplier(int team)
