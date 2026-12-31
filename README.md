@@ -90,6 +90,12 @@ windows on one PC: only the window with focus receives keys; the cursor lock is 
 
 Picked in the lobby: **SKIRMISH** (40 x 24 m, saved in the scene) or **FOUNDRY** (80 x 56 m, three lanes, built in code by `GameMaps.cs`). Only players with the same choice are matched. Outside the zone you take 15 damage per second.
 
+## Build sockets (Foundry)
+
+Six sockets. Take one by standing next to it alone (4 s) or by shooting it (100 damage), then build with a number key while standing at it:
+**5** turret, **6** tripwire, **7** camera, **8** ammo box, **9** med station (150 HP), **0** jump pad. Enemies destroy a gadget by shooting it (100 HP) or by taking the socket over.
+Sockets reset every round. Everything is unlocked for now (`GadgetCatalog.IsUnlocked`).
+
 ## Headshots
 
 Weapon hits on the top of the body deal double damage and play a higher hit sound.

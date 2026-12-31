@@ -28,7 +28,7 @@ public enum MatchPhase
 /// the scene the old free-for-all test behaviour is unchanged.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
-public sealed class MatchManager : NetworkBehaviour
+public sealed partial class MatchManager : NetworkBehaviour
 {
     public const int TeamCount = 2;
     private const int DrawResult = 2;
@@ -176,6 +176,7 @@ public sealed class MatchManager : NetworkBehaviour
 
         mapId.OnValueChanged += HandleMapChanged;
         ApplyMap(mapId.Value);
+        ServerResetSockets();
 
         // The agent select screen is local UI, every machine (host and clients) gets it.
         if (!Application.isBatchMode && GetComponent<HeroSelectScreen>() == null)
@@ -213,6 +214,7 @@ public sealed class MatchManager : NetworkBehaviour
         StopAllCoroutines();
         DestroyZoneVisuals();
         DestroySpawnBarriers();
+        DestroySockets();
         pendingSpawns.Clear();
         teamByClient.Clear();
         deathsThisRound.Clear();
@@ -226,6 +228,7 @@ public sealed class MatchManager : NetworkBehaviour
 
         UpdateZoneVisual();
         UpdateSpawnBarriers();
+        UpdateSockets();
 
         if (!IsServer)
             return;
@@ -233,6 +236,7 @@ public sealed class MatchManager : NetworkBehaviour
         double now = NetworkManager.ServerTime.Time;
 
         ServerEnsurePlayersSpawned();
+        ServerTickSockets(now);
 
         if (phase.Value != MatchPhase.Waiting && !TeamsPopulated())
         {
@@ -386,6 +390,7 @@ public sealed class MatchManager : NetworkBehaviour
     {
         HouseOfCards.ServerAbortAll();
         DeadMansHandServer.AbortAll();
+        ServerResetSockets();
         selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
@@ -656,6 +661,7 @@ public sealed class MatchManager : NetworkBehaviour
         spawnCursor[0] = 0;
         spawnCursor[1] = 0;
         CaptureZone.ServerResetAll();
+        ServerResetSockets();
 
         // Abilities recharge before every round.
         if (LoadoutManager.Instance != null)
@@ -1268,6 +1274,7 @@ public sealed class MatchManager : NetworkBehaviour
             return;
 
         EnsureStyles();
+        DrawSockets();
 
         float centerX = Screen.width * 0.5f;
         float remaining = Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));

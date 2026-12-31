@@ -133,6 +133,23 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         return slot == 1 || (slot == 0 && heroWeaponUnlocked.Value);
     }
 
+    /// <summary>Server only (ammo box): one magazine of reserve ammo back for every carried weapon.</summary>
+    public void ServerResupply()
+    {
+        if (!IsServer || !serverAmmoReady)
+            return;
+
+        for (int slot = 0; slot < 2; slot++)
+        {
+            if (!SlotAvailable(slot))
+                continue;
+
+            ActiveWeapon weapon = GetWeapon(slot);
+            NetworkVariable<int> res = ReserveVar(slot);
+            res.Value = Mathf.Min(weapon.Reserve, res.Value + weapon.Magazine);
+        }
+    }
+
     /// <summary>Server only: the hero weapon was just bought, hand it over with full ammo.</summary>
     public void ServerUnlockHeroWeapon()
     {
@@ -727,6 +744,14 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             if (DeadMansHandServer.TryShootCard(shotOrigin, direction, blockDistance, shooterTeam))
             {
                 cardShot = true;
+                continue;
+            }
+
+            // Build sockets can be shot: that takes them over or destroys the enemy gadget.
+            if (MatchManager.Instance != null && MatchManager.Instance.ServerShootSocket(
+                shotOrigin, direction, blockDistance, shooterTeam, pelletDamage * damageMultiplier))
+            {
+                cardShot = true; // also confirms the hit to the shooter
                 continue;
             }
 
