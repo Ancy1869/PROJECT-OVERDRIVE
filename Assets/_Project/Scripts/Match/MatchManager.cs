@@ -771,7 +771,6 @@ public sealed partial class MatchManager : NetworkBehaviour
 
     public MatchPhase Phase => phase.Value;
     public int Score(int team) => team == 0 ? scoreTeam0.Value : scoreTeam1.Value;
-    public int LocalTeam => localTeam;
     public float PhaseSecondsLeft => Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
     public int RoundNumber => roundNumber.Value;
 

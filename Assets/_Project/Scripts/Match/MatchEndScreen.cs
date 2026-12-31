@@ -63,7 +63,7 @@ public sealed class MatchEndScreen : MonoBehaviour
             new Vector3((Screen.width - Width * scale) * 0.5f, (Screen.height - Height * scale) * 0.5f, 0f),
             Quaternion.identity, new Vector3(scale, scale, 1f));
 
-        int own = Mathf.Clamp(match.LocalTeam, 0, 1);
+        int own = Mathf.Clamp(MatchManager.LocalTeam, 0, 1);
         int winner = match.Score(0) >= match.Score(1) ? 0 : 1;
         bool won = own == winner;
 
