@@ -14,6 +14,10 @@ public sealed class PlayerLoadout
     public bool weaponUnused;   // bought while dead, not carried yet
     public int kills;
     public int deaths;
+    public int damage;          // dealt to enemies this match
+    public int firstBloods;     // first kill of a round
+    public int streak;          // kills since the last death
+    public int bestStreak;
     public readonly int[] charges = new int[HeroKit.AbilityCount];
 }
 
@@ -189,6 +193,10 @@ public sealed class LoadoutManager : NetworkBehaviour
             loadout.weaponUnused = false;
             loadout.kills = 0;
             loadout.deaths = 0;
+            loadout.damage = 0;
+            loadout.firstBloods = 0;
+            loadout.streak = 0;
+            loadout.bestStreak = 0;
             ApplyDefaultCharges(loadout);
         }
 
@@ -196,11 +204,25 @@ public sealed class LoadoutManager : NetworkBehaviour
         ServerSendScores();
     }
 
+    private bool roundHasKill;
+
+    public void ServerAddDamage(ulong attackerClientId, int amount)
+    {
+        // Only real rounds count, not the warm up.
+        if (IsServer && amount > 0 && MatchManager.Instance != null && MatchManager.Instance.Phase == MatchPhase.Live)
+            GetOrCreate(attackerClientId).damage += amount;
+    }
+
+    /// <summary>Sends the statistics again, e.g. for the end screen.</summary>
+    public void ServerPushScores() => ServerSendScores();
+
     /// <summary>New round: abilities recharge to their default charges (bought extras stay).</summary>
     public void ServerBeginRound()
     {
         if (!IsServer)
             return;
+
+        roundHasKill = false;
 
         foreach (PlayerLoadout loadout in loadouts.Values)
         {
@@ -273,6 +295,12 @@ public sealed class LoadoutManager : NetworkBehaviour
         killer.credits = Mathf.Min(maxCredits, killer.credits + killCredits);
         killer.ultPoints = Mathf.Min(ultPointsRequired, killer.ultPoints + ultPointsPerKill);
         killer.kills++;
+        killer.bestStreak = Mathf.Max(killer.bestStreak, ++killer.streak);
+        if (!roundHasKill)
+        {
+            roundHasKill = true;
+            killer.firstBloods++;
+        }
         ServerSync(killerClientId);
 
         ServerCountDeath(victimClientId);
@@ -300,6 +328,7 @@ public sealed class LoadoutManager : NetworkBehaviour
     {
         PlayerLoadout victim = GetOrCreate(victimClientId);
         victim.deaths++;
+        victim.streak = 0;
         victim.credits = Mathf.Min(maxCredits, victim.credits + deathCredits);
         victim.ultPoints = Mathf.Min(ultPointsRequired, victim.ultPoints + ultPointsPerDeath);
         ServerSync(victimClientId);
@@ -371,6 +400,9 @@ public sealed class LoadoutManager : NetworkBehaviour
         int[] kills = new int[count];
         int[] deaths = new int[count];
         string[] names = new string[count];
+        int[] damage = new int[count];
+        int[] firstBloods = new int[count];
+        int[] streaks = new int[count];
 
         int i = 0;
         foreach (KeyValuePair<ulong, PlayerLoadout> entry in loadouts)
@@ -381,16 +413,21 @@ public sealed class LoadoutManager : NetworkBehaviour
             kills[i] = entry.Value.kills;
             deaths[i] = entry.Value.deaths;
             names[i] = entry.Value.name;
+            damage[i] = entry.Value.damage;
+            firstBloods[i] = entry.Value.firstBloods;
+            streaks[i] = entry.Value.bestStreak;
             i++;
         }
 
-        ScoresRpc(ids, teams, heroes, kills, deaths, string.Join("\n", names));
+        ScoresRpc(ids, teams, heroes, kills, deaths, string.Join("\n", names), damage, firstBloods, streaks);
     }
 
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
-    private void ScoresRpc(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths, string names)
+    private void ScoresRpc(ulong[] ids, int[] teams, int[] heroes, int[] kills, int[] deaths, string names,
+        int[] damage, int[] firstBloods, int[] streaks)
     {
         ScoreBoard.SetRows(ids, teams, heroes, kills, deaths, names.Split('\n'));
+        ScoreBoard.SetDetails(ids, damage, firstBloods, streaks);
     }
 
     [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
@@ -628,7 +665,8 @@ public sealed class LoadoutManager : NetworkBehaviour
             return;
 
         // The agent select screen covers everything, the hero is not final yet.
-        if (MatchManager.Instance != null && MatchManager.Instance.Phase == MatchPhase.HeroSelect)
+        if (MatchManager.Instance != null && (MatchManager.Instance.Phase == MatchPhase.HeroSelect
+            || MatchManager.Instance.Phase == MatchPhase.MatchEnd))
             return;
 
         EnsureStyles();

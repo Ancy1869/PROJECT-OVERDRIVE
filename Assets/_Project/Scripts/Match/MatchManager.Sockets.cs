@@ -101,9 +101,9 @@ public sealed partial class MatchManager
     // Foundry: two in the middle lane, two in each side lane, mirrored.
     private static readonly Vector3[] SocketPositions =
     {
-        new Vector3(0f, 0f, -8f), new Vector3(0f, 0f, 8f),
-        new Vector3(-14f, 0f, -21f), new Vector3(14f, 0f, -21f),
-        new Vector3(-14f, 0f, 21f), new Vector3(14f, 0f, 21f)
+        new Vector3(0f, 0f, -9f), new Vector3(0f, 0f, 9f),
+        new Vector3(-18f, 0f, -27f), new Vector3(18f, 0f, -27f),
+        new Vector3(-18f, 0f, 27f), new Vector3(18f, 0f, 27f)
     };
 
     // Direction a tripwire spans: across the lane.
@@ -450,7 +450,7 @@ public sealed partial class MatchManager
         ulong victim = target.OwnerClientId;
         Vector3 victimPosition = target.transform.position;
 
-        if (!target.TryApplyDamage(damage, out bool killed) || !killed || LoadoutManager.Instance == null)
+        if (!target.TryApplyDamage(damage, out bool killed, state.Builder) || !killed || LoadoutManager.Instance == null)
             return;
 
         if (teamByClient.TryGetValue(state.Builder, out int team) && team == state.Owner)

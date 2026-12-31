@@ -210,7 +210,7 @@ public sealed partial class PlayerAbilities
         ulong victim = target.OwnerClientId;
         Vector3 position = target.transform.position;
 
-        if (!target.TryApplyDamage(damage, out bool killed))
+        if (!target.TryApplyDamage(damage, out bool killed, OwnerClientId))
             return false;
 
         AbilityHitRpc(killed);
@@ -292,7 +292,7 @@ public static class ThornTraps
 
                 ulong victim = player.OwnerClientId;
                 Vector3 position = player.transform.position;
-                if (player.TryApplyDamage(DamagePerTick, out bool killed) && killed && LoadoutManager.Instance != null)
+                if (player.TryApplyDamage(DamagePerTick, out bool killed, trap.Owner) && killed && LoadoutManager.Instance != null)
                 {
                     if (manager.ConnectedClients.ContainsKey(trap.Owner))
                         LoadoutManager.Instance.ServerRegisterKill(trap.Owner, victim, position);

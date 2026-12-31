@@ -489,6 +489,14 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
     // --------------------------------------------------------- leaving / ending
 
+    /// <summary>For buttons of other screens.</summary>
+    public static void LeaveMatch()
+    {
+        MatchmakingFlow flow = FindFirstObjectByType<MatchmakingFlow>();
+        if (flow != null)
+            flow.CancelSearchOrLeave();
+    }
+
     private async void CancelSearchOrLeave()
     {
         if (leaving)

@@ -153,7 +153,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     /// <paramref name="killed"/> tells whether this hit eliminated the player.
     /// The player object is despawned on death, so do not use this component afterwards.
     /// </summary>
-    public bool TryApplyDamage(int amount, out bool killed)
+    public bool TryApplyDamage(int amount, out bool killed, ulong attackerId = ulong.MaxValue)
     {
         killed = false;
 
@@ -168,6 +168,10 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         PlayerAbilities abilities = GetComponent<PlayerAbilities>();
         if (abilities != null)
             amount = Mathf.Max(1, Mathf.RoundToInt(amount * abilities.DamageTakenMultiplier));
+
+        // Damage statistic for the end screen; overkill does not count.
+        if (attackerId != ulong.MaxValue && attackerId != OwnerClientId && LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerAddDamage(attackerId, Mathf.Min(amount, currentHealth.Value));
 
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
 
