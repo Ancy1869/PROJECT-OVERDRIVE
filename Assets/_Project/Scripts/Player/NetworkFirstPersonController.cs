@@ -71,6 +71,13 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     private const float FloorSearchDepth = 60f;
     private Vector3 safePosition;
     private bool waitingForFloor;
+    private float lastRescueTime = -100f;
+
+    // Where the server spawned this player (xyz) and the look direction (w). The owner puts itself
+    // there once more, so a client can never start at the prefab's position inside the map.
+    private readonly NetworkVariable<Vector4> spawnPose = new NetworkVariable<Vector4>();
+    private bool spawnPlaced;
+    private float spawnWaitUntil;
 
     /// <summary>Walking speed before hero and buff multipliers (m/s).</summary>
     public float BaseMoveSpeed => moveSpeed;
@@ -116,6 +123,8 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         if (IsOwner)
         {
             safePosition = transform.position;
+            spawnPlaced = false;
+            spawnWaitUntil = Time.time + 1f;
 
             Debug.Log("PROJECT OVERDRIVE [Move]: own player spawned (client " + OwnerClientId + ", host: " + IsServer
                 + ", authority: " + (networkTransform != null ? networkTransform.AuthorityMode.ToString() : "none")
@@ -144,10 +153,45 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         ReadLocalInput();
 
+        if (!PlaceAtSpawn())
+        {
+            UpdateLocalCamera();
+            return;
+        }
+
         // The owner moves its own character right away. NetworkTransform (owner authority)
         // replicates the position and rotation to the server and to everybody else.
         SimulateMovement(Time.deltaTime);
         UpdateLocalCamera();
+    }
+
+    /// <summary>Server only: called right after spawning the player object.</summary>
+    public void ServerSetSpawnPose(Vector3 position, float yaw)
+    {
+        if (IsServer)
+            spawnPose.Value = new Vector4(position.x, position.y, position.z, yaw);
+    }
+
+    /// <summary>Owner: false while still waiting for the spawn position from the server.</summary>
+    private bool PlaceAtSpawn()
+    {
+        if (spawnPlaced)
+            return true;
+
+        Vector4 pose = spawnPose.Value;
+        if (pose == Vector4.zero)
+        {
+            // Scenes without a MatchManager never send one.
+            if (MatchManager.Instance != null && Time.time < spawnWaitUntil)
+                return false;
+
+            spawnPlaced = true;
+            return true;
+        }
+
+        spawnPlaced = true;
+        TeleportTo(pose, true, pose.w);
+        return true;
     }
 
     private void ReadLocalInput()
@@ -373,18 +417,18 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             pullTimeLeft = 0f; // round over / countdown: cancel the pull
         }
 
-        // Fell out of the map: back to the last place with solid ground.
-        if (transform.position.y < safePosition.y - FallRescueDepth)
+        bool floorBelow = characterController.isGrounded || HasFloorBelow();
+
+        // Fell out of the map: far below the last solid ground, or a bit below it with nothing
+        // underneath (= inside or under the floor).
+        float drop = safePosition.y - transform.position.y;
+        if (drop > FallRescueDepth || (drop > 0.6f && !floorBelow))
         {
-            Debug.LogWarning("PROJECT OVERDRIVE [Move]: fell out of the map at " + transform.position
-                + " (scene " + gameObject.scene.name + "), putting the player back to " + safePosition);
-            TeleportTo(safePosition + Vector3.up * 0.3f, false, 0f);
-            safePosition -= Vector3.up * 0.3f;
+            RescueFromFall();
             return;
         }
 
         // No ground anywhere below (the map is still loading on this machine): do not start falling.
-        bool floorBelow = characterController.isGrounded || HasFloorBelow();
         if (!floorBelow)
         {
             if (!waitingForFloor)
@@ -448,6 +492,24 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         if (characterController.isGrounded && HasFloorBelow())
             safePosition = transform.position;
+    }
+
+    private void RescueFromFall()
+    {
+        Vector3 target = safePosition;
+
+        // Falling again right away: the remembered spot is no good, take the spawn instead.
+        Vector4 pose = spawnPose.Value;
+        if (Time.time - lastRescueTime < 3f && pose != Vector4.zero)
+            target = pose;
+
+        lastRescueTime = Time.time;
+
+        Debug.LogWarning("PROJECT OVERDRIVE [Move]: fell out of the map at " + transform.position
+            + " (scene " + gameObject.scene.name + "), putting the player back to " + target);
+
+        TeleportTo(target + Vector3.up * 0.3f, false, 0f);
+        safePosition = target;
     }
 
     private void CreateLocalCamera()

@@ -1116,6 +1116,9 @@ public sealed class MatchManager : NetworkBehaviour
 
         networkObject.SpawnAsPlayerObject(clientId, true);
 
+        if (instance.TryGetComponent(out NetworkFirstPersonController controller))
+            controller.ServerSetSpawnPose(position, rotation.eulerAngles.y);
+
         NetworkPlayerHealth health = instance.GetComponent<NetworkPlayerHealth>();
         if (health != null)
         {
