@@ -11,13 +11,20 @@ public static class ScoreBoard
     private const float FeedSeconds = 6f;
     private const int FeedLines = 5;
 
-    private struct Row
+    /// <summary>One player's numbers, also read by the end screen.</summary>
+    public struct Row
     {
         public ulong Id;
         public int Team;
         public int Hero;
         public int Kills;
         public int Deaths;
+        public int Damage;
+        public int FirstBloods;
+        public int BestStreak;
+
+        /// <summary>What the MVP is picked by.</summary>
+        public int Score => Kills * 200 + Damage + FirstBloods * 60 - Deaths * 40;
     }
 
     private struct FeedEntry
@@ -58,6 +65,24 @@ public static class ScoreBoard
             rows.Add(new Row { Id = ids[i], Team = teams[i], Hero = heroes[i], Kills = kills[i], Deaths = deaths[i] });
 
         rows.Sort((a, b) => a.Team != b.Team ? a.Team.CompareTo(b.Team) : b.Kills.CompareTo(a.Kills));
+    }
+
+    public static IReadOnlyList<Row> Rows => rows;
+
+    public static void SetDetails(ulong[] ids, int[] damage, int[] firstBloods, int[] bestStreaks)
+    {
+        for (int i = 0; i < rows.Count; i++)
+        {
+            Row row = rows[i];
+            int index = System.Array.IndexOf(ids, row.Id);
+            if (index < 0)
+                continue;
+
+            row.Damage = damage[index];
+            row.FirstBloods = firstBloods[index];
+            row.BestStreak = bestStreaks[index];
+            rows[i] = row;
+        }
     }
 
     public static void AddKill(bool hasKiller, ulong killerId, int killerHero, int killerTeam, ulong victimId, int victimHero, int victimTeam)

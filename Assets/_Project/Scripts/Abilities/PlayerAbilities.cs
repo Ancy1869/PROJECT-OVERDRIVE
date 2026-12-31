@@ -525,7 +525,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
             ulong victimClientId = target.OwnerClientId;
             Vector3 victimPosition = target.transform.position;
 
-            if (!target.TryApplyDamage(amount, out bool killed))
+            if (!target.TryApplyDamage(amount, out bool killed, OwnerClientId))
                 continue;
 
             anyHit = true;
@@ -1008,7 +1008,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
         ulong victimClientId = target.OwnerClientId;
         Vector3 victimPosition = target.transform.position;
 
-        if (!target.TryApplyDamage(damage, out bool killed))
+        if (!target.TryApplyDamage(damage, out bool killed, attackerClientId))
             return false;
 
         PlayerAbilities attacker = FindFor(attackerClientId);

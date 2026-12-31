@@ -88,7 +88,7 @@ windows on one PC: only the window with focus receives keys; the cursor lock is 
 
 ## Maps
 
-Picked in the lobby: **SKIRMISH** (40 x 24 m, saved in the scene) or **FOUNDRY** (80 x 56 m, three lanes, built in code by `GameMaps.cs`). Only players with the same choice are matched. Outside the zone you take 15 damage per second.
+Picked in the lobby: **SKIRMISH** (40 x 24 m, saved in the scene) or **FOUNDRY** (112 x 76 m, three lanes, built in code by `GameMaps.cs`). Only players with the same choice are matched. Outside the zone you take 15 damage per second.
 
 ## Build sockets (Foundry)
 
@@ -99,6 +99,9 @@ Sockets reset every round. Everything is unlocked for now (`GadgetCatalog.IsUnlo
 ## Agent: SHACKLE (chain assassin)
 
 Silenced shotgun (buy) and chains (6 m, no ammo). **Q** thorn trap (damage + slow, 12 s), **E** shackle (30 damage, rooted 1.5 s), **C** grapple hook, **X** execution (aimed enemy within 14 m who is rooted or at half health or less). Code: `ShackleAbilities.cs`, `PlayerAbilities.Shackle.cs`.
+
+## End screen
+After the last round: victory / defeat, the match MVP and kills, deaths, damage, first bloods and best streak of both teams (20 s, then the next match).
 
 ## Headshots
 

@@ -41,23 +41,23 @@ public static class GameMaps
 }
 
 /// <summary>
-/// The large test map: 80 x 56 m, three lanes, mirrored so both sides are equal. Team ALPHA
+/// The large test map: 112 x 76 m, three lanes, mirrored so both sides are equal. Team ALPHA
 /// spawns west (-x), BRAVO east (+x), each spawn has three exits.
 /// </summary>
 public static class FoundryMap
 {
     public const string RootName = "Foundry Map";
 
-    public const float SpawnWallX = 28f;
+    public const float SpawnWallX = 42f;
     public const float ExitWidth = 6f;
-    public static readonly float[] ExitZ = { -18f, 0f, 18f };
+    public static readonly float[] ExitZ = { -26f, 0f, 26f };
 
-    public const float CaptureZoneZ = 19f;
+    public const float CaptureZoneZ = 27f;
 
-    public const float ZoneStartRadius = 50f; // covers the corners
-    public const float ZoneEndRadius = 7f;
-    public const float ZoneStartDelaySeconds = 30f;
-    public const float ZoneShrinkSeconds = 100f;
+    public const float ZoneStartRadius = 70f; // covers the corners
+    public const float ZoneEndRadius = 9f;
+    public const float ZoneStartDelaySeconds = 45f;
+    public const float ZoneShrinkSeconds = 140f;
 
     private const float SpawnHeight = 1.05f;
 
@@ -77,7 +77,7 @@ public static class FoundryMap
             else if (root.name == "Team Spawns")
                 root.SetActive(false);
             else if (root.name == "Overview Camera")
-                root.transform.SetPositionAndRotation(new Vector3(0f, 52f, -40f), Quaternion.Euler(55f, 0f, 0f));
+                root.transform.SetPositionAndRotation(new Vector3(0f, 72f, -55f), Quaternion.Euler(55f, 0f, 0f));
         }
 
         // Take over the materials of the small map: they are guaranteed to exist in a build.
@@ -107,53 +107,63 @@ public static class FoundryMap
 
     private static void BuildGeometry(Transform map, Material floor, Material wall, Material cover, Material alpha, Material bravo)
     {
-        Box(map, "Floor", 0f, -0.5f, 0f, 80f, 1f, 56f, floor);
-        Box(map, "Spawn Pad ALPHA", -35f, 0.025f, 0f, 8f, 0.05f, 24f, alpha);
-        Box(map, "Spawn Pad BRAVO", 35f, 0.025f, 0f, 8f, 0.05f, 24f, bravo);
+        Box(map, "Floor", 0f, -0.5f, 0f, 112f, 1f, 76f, floor);
+        Box(map, "Spawn Pad ALPHA", -49f, 0.025f, 0f, 10f, 0.05f, 30f, alpha);
+        Box(map, "Spawn Pad BRAVO", 49f, 0.025f, 0f, 10f, 0.05f, 30f, bravo);
 
-        Box(map, "Wall North", 0f, 3.5f, 28.5f, 82f, 7f, 1f, wall);
-        Box(map, "Wall South", 0f, 3.5f, -28.5f, 82f, 7f, 1f, wall);
-        Box(map, "Wall West", -40.5f, 3.5f, 0f, 1f, 7f, 58f, wall);
-        Box(map, "Wall East", 40.5f, 3.5f, 0f, 1f, 7f, 58f, wall);
+        Box(map, "Wall North", 0f, 3.5f, 38.5f, 114f, 7f, 1f, wall);
+        Box(map, "Wall South", 0f, 3.5f, -38.5f, 114f, 7f, 1f, wall);
+        Box(map, "Wall West", -56.5f, 3.5f, 0f, 1f, 7f, 78f, wall);
+        Box(map, "Wall East", 56.5f, 3.5f, 0f, 1f, 7f, 78f, wall);
 
         // Center: full cover in the middle of the mid lane.
-        Box(map, "Center Block", 0f, 1.5f, 0f, 5f, 3f, 5f, cover);
+        Box(map, "Center Block", 0f, 1.75f, 0f, 6f, 3.5f, 6f, cover);
 
         foreach (float sx in new[] { -1f, 1f })
         {
             // Spawn front with three exits (see ExitZ).
-            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, -24.5f, 1f, 4f, 7f, wall);
-            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, -9f, 1f, 4f, 12f, wall);
-            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, 9f, 1f, 4f, 12f, wall);
-            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, 24.5f, 1f, 4f, 7f, wall);
+            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, -33.5f, 1f, 4f, 9f, wall);
+            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, -13f, 1f, 4f, 20f, wall);
+            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, 13f, 1f, 4f, 20f, wall);
+            Box(map, "Spawn Wall", sx * SpawnWallX, 2f, 33.5f, 1f, 4f, 9f, wall);
 
             // Cover in front of the middle exit.
-            Box(map, "Exit Cover", sx * 21f, 1.25f, 0f, 2f, 2.5f, 4f, cover);
+            Box(map, "Exit Cover", sx * 34f, 1.25f, 0f, 2f, 2.5f, 5f, cover);
 
             foreach (float sz in new[] { -1f, 1f })
             {
-                // Lane dividers, open in the middle and at both ends.
-                Box(map, "Lane Wall", sx * 10f, 2f, sz * 10f, 12f, 4f, 1f, wall);
+                // Lane dividers with gaps in the middle, at 18-24 m and in front of the spawns.
+                Box(map, "Lane Wall", sx * 11f, 2.5f, sz * 13f, 14f, 5f, 1.5f, wall);
+                Box(map, "Lane Wall", sx * 29f, 2.5f, sz * 13f, 10f, 5f, 1.5f, wall);
 
-                // Mid lane.
-                Box(map, "Low Cover", sx * 9f, 0.6f, sz * 4f, 2f, 1.2f, 3f, cover);
+                // Mid lane: short walls that break the long sight lines.
+                Box(map, "Mid Wall", sx * 18f, 2f, sz * 10f, 1f, 4f, 5f, wall);
+                Box(map, "Mid Wall", sx * 12f, 1.75f, sz * 5f, 1f, 3.5f, 4f, wall);
+                Box(map, "Low Cover", sx * 23f, 0.6f, sz * 3.5f, 3f, 1.2f, 2f, cover);
 
-                // Side lanes.
-                Box(map, "Crate", sx * 10f, 0.6f, sz * 18f, 3f, 1.2f, 3f, cover);
-                Box(map, "Pillar", sx * 5f, 2f, sz * 24f, 2f, 4f, 2f, cover);
-                Box(map, "Container", sx * 19f, 1.5f, sz * 21f, 3f, 3f, 6f, cover);
-                Box(map, "Platform", sx * 17f, 0.5f, sz * 14.5f, 4f, 1f, 3f, cover);
-                Box(map, "Corner Cover", sx * 23f, 2f, sz * 12f, 1.5f, 4f, 4f, cover);
+                // Connector: a wall reaching from the divider into the side lane.
+                Box(map, "Side Wall", sx * 24f, 2f, sz * 17f, 1f, 4f, 7f, wall);
+
+                // Side lanes: walls from alternating sides make a zig-zag.
+                Box(map, "Side Wall", sx * 12f, 2f, sz * 34f, 1f, 4f, 8f, wall);
+                Box(map, "Side Wall", sx * 30f, 2f, sz * 19f, 1f, 4f, 10.5f, wall);
+                Box(map, "Back Wall", sx * 35f, 2f, sz * 27f, 5f, 4f, 1f, wall);
+
+                Box(map, "Crate", sx * 15f, 0.6f, sz * 21f, 3f, 1.2f, 3f, cover);
+                Box(map, "Pillar", sx * 7f, 2f, sz * 34f, 2f, 4f, 2f, cover);
+                Box(map, "Container", sx * 21f, 1.5f, sz * 32f, 6f, 3f, 3f, cover);
+                Box(map, "Platform", sx * 37f, 0.5f, sz * 34f, 4f, 1f, 4f, cover);
+                Box(map, "Corner Cover", sx * 36f, 2f, sz * 19f, 1.5f, 4f, 4f, cover);
             }
         }
     }
 
     private static void BuildSpawns(Transform map)
     {
-        foreach (float z in new[] { -6f, -2f, 2f, 6f })
+        foreach (float z in new[] { -9f, -3f, 3f, 9f })
         {
-            Spawn(map, "Spawn ALPHA", 0, -35f, z, 90f);
-            Spawn(map, "Spawn BRAVO", 1, 35f, z, -90f);
+            Spawn(map, "Spawn ALPHA", 0, -49f, z, 90f);
+            Spawn(map, "Spawn BRAVO", 1, 49f, z, -90f);
         }
     }
 

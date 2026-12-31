@@ -46,7 +46,7 @@ public static class GameMenus
 {
     public static GameMenu Current { get; private set; }
 
-    public static bool AnyOpen => Current != GameMenu.None || SettingsMenu.IsOpen;
+    public static bool AnyOpen => Current != GameMenu.None || SettingsMenu.IsOpen || MatchEndScreen.IsVisible;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()

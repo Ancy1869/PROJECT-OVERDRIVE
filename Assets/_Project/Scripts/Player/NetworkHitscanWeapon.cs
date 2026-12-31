@@ -808,7 +808,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             ulong victimClientId = targetHealth.OwnerClientId;
             Vector3 victimPosition = targetHealth.transform.position;
 
-            if (!targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated))
+            if (!targetHealth.TryApplyDamage(finalDamage, out bool targetEliminated, OwnerClientId))
                 continue;
 
             anyHit = true;

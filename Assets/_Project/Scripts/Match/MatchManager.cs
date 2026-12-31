@@ -39,7 +39,7 @@ public sealed partial class MatchManager : NetworkBehaviour
     [SerializeField, Min(1)] private int roundsToWin = 5;
     [SerializeField, Min(1f)] private float buyPhaseSeconds = 20f;
     [SerializeField, Min(1f)] private float roundEndSeconds = 5f;
-    [SerializeField, Min(1f)] private float matchEndSeconds = 10f;
+    [SerializeField, Min(1f)] private float endScreenSeconds = 20f;
     [SerializeField, Min(1)] private int minPlayersPerTeam = 1;
 
     [Header("Hero select (before every match)")]
@@ -181,6 +181,9 @@ public sealed partial class MatchManager : NetworkBehaviour
         // The agent select screen is local UI, every machine (host and clients) gets it.
         if (!Application.isBatchMode && GetComponent<HeroSelectScreen>() == null)
             gameObject.AddComponent<HeroSelectScreen>();
+
+        if (!Application.isBatchMode && GetComponent<MatchEndScreen>() == null)
+            gameObject.AddComponent<MatchEndScreen>();
 
         if (!IsServer)
             return;
@@ -727,7 +730,10 @@ public sealed partial class MatchManager : NetworkBehaviour
         bool matchOver = scoreTeam0.Value >= roundsToWin || scoreTeam1.Value >= roundsToWin;
         phase.Value = matchOver ? MatchPhase.MatchEnd : MatchPhase.RoundEnd;
         phaseEndsAt.Value = NetworkManager.ServerTime.Time
-            + (matchOver ? matchEndSeconds : roundEndSeconds);
+            + (matchOver ? endScreenSeconds : roundEndSeconds);
+
+        if (matchOver && LoadoutManager.Instance != null)
+            LoadoutManager.Instance.ServerPushScores();
     }
 
     private int CountAlive(int team)
@@ -764,6 +770,9 @@ public sealed partial class MatchManager : NetworkBehaviour
     // -------------------------------------------------------------------- zone
 
     public MatchPhase Phase => phase.Value;
+    public int Score(int team) => team == 0 ? scoreTeam0.Value : scoreTeam1.Value;
+    public int LocalTeam => localTeam;
+    public float PhaseSecondsLeft => Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
     public int RoundNumber => roundNumber.Value;
 
     /// <summary>Current radius of the shrinking zone (same result on every machine).</summary>
@@ -1275,6 +1284,9 @@ public sealed partial class MatchManager : NetworkBehaviour
     {
         if (!IsSpawned || NetworkManager == null)
             return;
+
+        if (phase.Value == MatchPhase.MatchEnd)
+            return; // the end screen covers everything
 
         DrawBuildMenu(); // has buttons, so it needs the mouse events too
 
