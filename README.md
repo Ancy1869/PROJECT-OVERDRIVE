@@ -96,6 +96,10 @@ Six sockets. Take one by standing next to it alone (4 s) or by shooting it (100 
 turret, tripwire, camera, ammo box, med station (150 HP), jump pad, jammer (no enemy abilities within 8 m), cash machine (+50 credits for the team every 8 s, 400 in total). Enemies destroy a gadget by shooting it (100 HP) or by taking the socket over.
 Sockets reset every round. Everything is unlocked for now (`GadgetCatalog.IsUnlocked`).
 
+## Agent: SHACKLE (chain assassin)
+
+Silenced shotgun (buy) and chains (6 m, no ammo). **Q** thorn trap (damage + slow, 12 s), **E** shackle (30 damage, rooted 1.5 s), **C** grapple hook, **X** execution (aimed enemy within 14 m who is rooted or at half health or less). Code: `ShackleAbilities.cs`, `PlayerAbilities.Shackle.cs`.
+
 ## Headshots
 
 Weapon hits on the top of the body deal double damage and play a higher hit sound.

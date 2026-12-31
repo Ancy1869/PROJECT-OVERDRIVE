@@ -8,7 +8,9 @@ public enum WeaponSound
     Cannon = 2,
     Shotgun = 3,
     Sniper = 4,
-    Card = 5
+    Card = 5,
+    Silenced = 6,
+    Chain = 7
 }
 
 /// <summary>Optional second fire mode on the right mouse button.</summary>
@@ -238,7 +240,19 @@ public static class HeroCatalog
                 // No line in the voice sheet yet for Shadow Shuffle (C): add it here when it exists.
                 .Add(VoiceEvent.Ultimate, "Let's bring the house down!")
                 .Add(VoiceEvent.UltimateWin, "The house always wins.")
-                .Add(VoiceEvent.Ace, "Royal flush.", "Clean sweep. Deal 'em again."))
+                .Add(VoiceEvent.Ace, "Royal flush.", "Clean sweep. Deal 'em again.")),
+
+        // Chain assassin. Slots: Q Thorns, E Shackle, C Grapple, X Execution.
+        // Weapons: 1 silenced shotgun, 2 chains (short reach, no ammo).
+        new HeroDefinition(
+            "SHACKLE", "ASSASSIN",
+            "Chain assassin. Hooks in, pins you down and finishes the job.",
+            new Color(0.72f, 0.72f, 0.8f),
+            95, 1.05f,
+            new WeaponStats("HUSH SHOTGUN", 11, 1.2f, 28f, false, WeaponSound.Silenced, 5, 20, 2.4f, 8, 4.5f),
+            new AbilityDefinition[] { new ThornTrapAbility(), new ShackleShotAbility(), new GrappleAbility() },
+            new ExecutionUltimate(),
+            new WeaponStats("CHAINS", 40, 1.4f, 6f, false, WeaponSound.Chain, 1, 0, 0.1f))
     };
 
     public static int Count => heroes.Length;

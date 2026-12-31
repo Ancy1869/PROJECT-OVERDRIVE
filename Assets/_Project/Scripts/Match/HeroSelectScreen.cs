@@ -10,12 +10,6 @@ using UnityEngine.InputSystem;
 /// </summary>
 public sealed class HeroSelectScreen : MonoBehaviour
 {
-    private static readonly Key[] DigitKeys =
-    {
-        Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
-        Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9
-    };
-
     private GUIStyle titleStyle;
     private GUIStyle headerStyle;
     private GUIStyle nameStyle;
@@ -44,13 +38,6 @@ public sealed class HeroSelectScreen : MonoBehaviour
 
         if (Keyboard.current == null)
             return;
-
-        int heroCount = Mathf.Min(DigitKeys.Length, HeroCatalog.Count);
-        for (int i = 0; i < heroCount; i++)
-        {
-            if (Keyboard.current[DigitKeys[i]].wasPressedThisFrame)
-                TrySelect(i);
-        }
 
         if (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame)
             TryLock();
@@ -172,8 +159,8 @@ public sealed class HeroSelectScreen : MonoBehaviour
         MatchManager match = MatchManager.Instance;
         EnsureStyles();
 
-        // Layout in a fixed 1280 x 720 space that is scaled to the window.
-        float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1280f, Screen.height / 720f), 0.5f, 2.5f);
+        // Layout in a fixed 1600 x 900 space that is scaled to the window.
+        float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1600f, Screen.height / 900f), 0.5f, 2.5f);
         Matrix4x4 previousMatrix = GUI.matrix;
         int previousDepth = GUI.depth;
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
@@ -298,7 +285,6 @@ public sealed class HeroSelectScreen : MonoBehaviour
                 new Rect(x, y, innerWidth, 34f),
                 "<color=#" + Hex(accent) + ">" + hero.Name + "</color>",
                 nameStyle);
-            GUI.Label(new Rect(card.xMax - 40f, y + 4f, 30f, 22f), "[" + (heroId + 1) + "]", smallStyle);
             y += 34f;
 
             GUI.Label(new Rect(x, y, innerWidth, 20f), hero.Role, headerStyle);

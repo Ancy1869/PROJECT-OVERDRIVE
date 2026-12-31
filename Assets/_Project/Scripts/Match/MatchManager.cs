@@ -237,6 +237,7 @@ public sealed partial class MatchManager : NetworkBehaviour
 
         ServerEnsurePlayersSpawned();
         ServerTickSockets(now);
+        ThornTraps.ServerTick();
 
         if (phase.Value != MatchPhase.Waiting && !TeamsPopulated())
         {
@@ -391,6 +392,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         HouseOfCards.ServerAbortAll();
         DeadMansHandServer.AbortAll();
         ServerResetSockets();
+        ThornTraps.Clear();
         selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
@@ -662,6 +664,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         spawnCursor[1] = 0;
         CaptureZone.ServerResetAll();
         ServerResetSockets();
+        ThornTraps.Clear();
 
         // Abilities recharge before every round.
         if (LoadoutManager.Instance != null)
@@ -1280,6 +1283,9 @@ public sealed partial class MatchManager : NetworkBehaviour
 
         EnsureStyles();
         DrawSockets();
+
+        if (PlayerAbilities.Local != null && PlayerAbilities.Local.IsRooted && localPlayerAlive)
+            GUI.Label(new Rect(0f, Screen.height - 210f, Screen.width, 24f), "SHACKLED  -  YOU CANNOT MOVE");
 
         float centerX = Screen.width * 0.5f;
         float remaining = Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));

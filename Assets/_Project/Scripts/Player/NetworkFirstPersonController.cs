@@ -452,7 +452,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
         // Brief input buffer and coyote window smooth out grounded-state flicker.
         bool canJump = Time.time - lastGroundedTime <= 0.12f;
-        if (jumpRequested && jumpBufferTimer > 0f && canJump)
+        if (jumpRequested && jumpBufferTimer > 0f && canJump && (abilities == null || !abilities.IsRooted))
         {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             jumpBufferTimer = 0f;
@@ -478,6 +478,13 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         {
             speedMultiplier *= abilities.SpeedMultiplier;
             dashMotion = abilities.ConsumeDashMotion(deltaTime, transform.forward);
+
+            // Rooted: nothing carries the player on either.
+            if (abilities.IsRooted)
+            {
+                dashMotion = Vector3.zero;
+                impulseVelocity = Vector3.zero;
+            }
         }
 
         impulseVelocity = Vector3.MoveTowards(impulseVelocity, Vector3.zero, 14f * deltaTime);

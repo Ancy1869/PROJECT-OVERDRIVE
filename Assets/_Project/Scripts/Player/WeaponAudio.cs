@@ -16,7 +16,7 @@ public sealed class WeaponAudio : MonoBehaviour
     private static WeaponAudio instance;
 
     private AudioSource localSource;
-    private readonly AudioClip[] clips = new AudioClip[6];
+    private readonly AudioClip[] clips = new AudioClip[8];
     private AudioClip dryClip;
     private AudioClip reloadClip;
 
@@ -73,7 +73,8 @@ public sealed class WeaponAudio : MonoBehaviour
 
         AudioClip clip = instance.clips[(int)sound];
         if (clip != null)
-            AudioSource.PlayClipAtPoint(clip, position, 1f);
+            // A silenced weapon is hard to hear for everybody else.
+            AudioSource.PlayClipAtPoint(clip, position, sound == WeaponSound.Silenced ? 0.2f : 1f);
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -99,6 +100,8 @@ public sealed class WeaponAudio : MonoBehaviour
         clips[(int)WeaponSound.Shotgun] = Resources.Load<AudioClip>("Feedback/Shot_Shotgun") ?? SynthShotgun(rate);
         clips[(int)WeaponSound.Sniper] = Resources.Load<AudioClip>("Feedback/Shot_Sniper") ?? SynthSniper(rate);
         clips[(int)WeaponSound.Card] = Resources.Load<AudioClip>("Feedback/Shot_Card") ?? SynthCard(rate);
+        clips[(int)WeaponSound.Silenced] = Resources.Load<AudioClip>("Feedback/Shot_Silenced") ?? SynthSilenced(rate);
+        clips[(int)WeaponSound.Chain] = Resources.Load<AudioClip>("Feedback/Shot_Chain") ?? SynthChain(rate);
         dryClip = Resources.Load<AudioClip>("Feedback/Weapon_Dry") ?? SynthDry(rate);
         reloadClip = Resources.Load<AudioClip>("Feedback/Weapon_Reload") ?? SynthReload(rate);
     }
@@ -208,6 +211,30 @@ public sealed class WeaponAudio : MonoBehaviour
             float swish = highPassed * attack * Mathf.Exp(-t * 24f) * 0.45f;
             float whistle = Mathf.Sin(2f * Mathf.PI * (2600f * t - 5000f * t * t)) * attack * Mathf.Exp(-t * 30f) * 0.25f;
             return swish + whistle;
+        });
+    }
+
+    // Silenced blast: dull, short, only low-passed noise.
+    private static AudioClip SynthSilenced(int rate)
+    {
+        System.Random rng = new System.Random(18);
+        float lowPassed = 0f;
+        return Synth("ShotSilenced", 0.2f, rate, t =>
+        {
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            lowPassed += (noise - lowPassed) * 0.1f;
+            return lowPassed * Mathf.Exp(-t * 24f) * 1.6f;
+        });
+    }
+
+    // Chain: a few metallic clinks in quick succession.
+    private static AudioClip SynthChain(int rate)
+    {
+        return Synth("ShotChain", 0.25f, rate, t =>
+        {
+            float local = t % 0.045f;
+            return (Mathf.Sin(2f * Mathf.PI * 2300f * local) + Mathf.Sin(2f * Mathf.PI * 3700f * local))
+                * Mathf.Exp(-local * 130f) * Mathf.Exp(-t * 7f) * 0.35f;
         });
     }
 

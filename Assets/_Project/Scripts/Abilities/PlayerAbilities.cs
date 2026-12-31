@@ -14,7 +14,7 @@ using UnityEngine.InputSystem;
 /// trigger (ServerSay), because they all need the same aim data, kill events and cosmetic RPCs.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
-public sealed class PlayerAbilities : NetworkBehaviour
+public sealed partial class PlayerAbilities : NetworkBehaviour
 {
     private const float EyeHeight = 0.7f;
 
@@ -106,7 +106,8 @@ public sealed class PlayerAbilities : NetworkBehaviour
     private GUIStyle bannerStyle;
 
     /// <summary>Owner side: current speed boost (1 = none).</summary>
-    public float SpeedMultiplier => Time.time < speedBoostUntil ? speedBoostMultiplier : 1f;
+    public float SpeedMultiplier => IsRooted ? 0f
+        : (Time.time < speedBoostUntil ? speedBoostMultiplier : 1f) * SlowFactor;
     public float DamageMultiplier => Time.time < damageBoostUntil ? damageBoostMultiplier : 1f;
 
     /// <summary>Shots per second factor (server and owner), 1 = normal. Used by the weapon.</summary>

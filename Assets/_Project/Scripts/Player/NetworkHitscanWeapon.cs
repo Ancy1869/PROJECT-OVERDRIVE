@@ -561,7 +561,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         nextLocalShotTime = Time.time + interval;
         lastLocalShotTime = Time.time;
-        predictedMagazine[slot] = altFire ? 0 : predictedMagazine[slot] - 1;
+        if (weapon.Sound != WeaponSound.Chain)
+            predictedMagazine[slot] = altFire ? 0 : predictedMagazine[slot] - 1;
 
         // The shooter hears the shot immediately, without waiting for the server.
         WeaponAudio.PlayLocal(weapon.Sound);
@@ -638,6 +639,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         NotifyModel(true);
     }
 
+    [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Unreliable)]
+    private void ChainLashRpc(Vector3 from, Vector3 to)
+    {
+        if (!Application.isBatchMode)
+            ChainVisuals.Chain(transform, from, to, 0.15f);
+    }
+
     /// <summary>Tells the hero model (if any) to play the fire / reload animation.</summary>
     private void NotifyModel(bool fire)
     {
@@ -704,7 +712,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         // Throwing cards stay accurate; bullet weapons open up while running or jumping.
         float spread = throwAll ? (pellets > 1 ? weapon.AltSpreadDegrees : 0f) : ServerSpreadFor(weapon);
 
-        mag.Value = throwAll ? 0 : mag.Value - 1;
+        if (weapon.Sound != WeaponSound.Chain)
+            mag.Value = throwAll ? 0 : mag.Value - 1;
         shotDirection.Normalize();
 
         // Everybody else hears the shot where the shooter stands.
@@ -755,7 +764,10 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 continue;
             }
 
-            if (hitWorld)
+            // The chain lashes out as far as it got; it leaves no holes.
+            if (weapon.Sound == WeaponSound.Chain)
+                ChainLashRpc(shotOrigin - Vector3.up * 0.35f, shotOrigin + direction * blockDistance);
+            else if (hitWorld)
             {
                 impactPoints.Add(surface.point);
                 impactNormals.Add(surface.normal);
@@ -970,7 +982,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         string color = magazineNow <= 0 ? "#ff3030" : low ? "#ffb020" : "#ffffff";
 
         Rect area = new Rect(Screen.width - 330f, Screen.height - 130f, 310f, 60f);
-        GUI.Label(area, "<color=" + color + ">" + magazineNow + "</color>  <size=22>/ " + reserveNow + "</size>", ammoStyle);
+        if (GetWeapon(slot).Sound != WeaponSound.Chain)
+            GUI.Label(area, "<color=" + color + ">" + magazineNow + "</color>  <size=22>/ " + reserveNow + "</size>", ammoStyle);
 
         string line;
         if (IsReloadingLocal)
