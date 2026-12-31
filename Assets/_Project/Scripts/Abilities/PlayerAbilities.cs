@@ -242,6 +242,13 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (Cursor.lockState != CursorLockMode.Locked)
             return;
 
+        // Inside an enemy jammer nothing works; a card in hand is put away so the weapon stays usable.
+        if (MatchManager.Instance != null && MatchManager.Instance.IsJammed(Health))
+        {
+            cardInHand = false;
+            return;
+        }
+
         if (Keyboard.current.qKey.wasPressedThisFrame) RequestUse(0);
         if (Keyboard.current.eKey.wasPressedThisFrame) RequestUse(1);
         if (Keyboard.current.cKey.wasPressedThisFrame) RequestUse(2);
@@ -290,6 +297,9 @@ public sealed class PlayerAbilities : NetworkBehaviour
 
         // No abilities during countdown / round end.
         if (!MatchManager.CombatAllowed)
+            return;
+
+        if (MatchManager.Instance != null && MatchManager.Instance.IsJammed(Health))
             return;
 
         NetworkPlayerHealth health = Health;
@@ -1118,6 +1128,9 @@ public sealed class PlayerAbilities : NetworkBehaviour
         if (!IsServer || !IsSpawned || serverHasCard || !MatchManager.CombatAllowed)
             return;
 
+        if (MatchManager.Instance != null && MatchManager.Instance.IsJammed(Health))
+            return;
+
         NetworkPlayerHealth health = Health;
         if (health == null || health.CurrentHealth <= 0)
             return;
@@ -1355,6 +1368,9 @@ public sealed class PlayerAbilities : NetworkBehaviour
             SoulCardStateRpc(false, 0f);
             return;
         }
+
+        if (MatchManager.Instance != null && MatchManager.Instance.IsJammed(Health))
+            return;
 
         NetworkPlayerHealth health = Health;
         if (health == null || health.CurrentHealth <= 0 || !MatchManager.CombatAllowed)

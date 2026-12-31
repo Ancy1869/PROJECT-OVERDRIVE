@@ -30,7 +30,7 @@ Rules can be tuned on the `MatchManager` object. Scenes without a `MatchManager`
 Every hero has 3 abilities (keys **Q**, **E**, **C**) and an ultimate (**X**). Which ability sits in which slot is decided per hero in
 `HeroCatalog.cs`; the abilities themselves are in `AbilityKit.cs` (plain C# classes, effects run on the server).
 - Abilities use **charges**. Everybody gets the default charges back at the start of every round.
-- Extra charges (up to the max) can be **bought with credits** while dead, during the round countdown or while waiting. Dead players see the buy menu automatically; **B** toggles it, number keys 1-3 buy.
+- Extra charges (up to the max) can be **bought with credits** while dead, during the round countdown or while waiting. Dead players see the buy menu automatically; **B** opens and closes it, you buy by clicking (ESC closes it too).
 - Credits: 300 at match start, +800 for a round win, +600 for a loss, +200 per kill, +100 per death. Abilities cost 150-300. Weapons (about 1000) are not purchasable yet.
 - The ultimate charges by **kills (+2) and deaths (+1)**, needs 8 points and is kept across rounds.
 - Abilities cannot be used during countdown or after the round ended.
@@ -92,8 +92,8 @@ Picked in the lobby: **SKIRMISH** (40 x 24 m, saved in the scene) or **FOUNDRY**
 
 ## Build sockets (Foundry)
 
-Six sockets. Take one by standing next to it alone (4 s) or by shooting it (100 damage), then build with a number key while standing at it:
-**5** turret, **6** tripwire, **7** camera, **8** ammo box, **9** med station (150 HP), **0** jump pad. Enemies destroy a gadget by shooting it (100 HP) or by taking the socket over.
+Six sockets. Take one by standing next to it alone (4 s) or by shooting it (100 damage), then press **B** while standing at it and click a gadget:
+turret, tripwire, camera, ammo box, med station (150 HP), jump pad, jammer (no enemy abilities within 8 m), cash machine (+50 credits for the team every 8 s, 400 in total). Enemies destroy a gadget by shooting it (100 HP) or by taking the socket over.
 Sockets reset every round. Everything is unlocked for now (`GadgetCatalog.IsUnlocked`).
 
 ## Headshots

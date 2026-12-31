@@ -202,7 +202,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
             return;
 
         // ESC opens the settings menu (SettingsMenu); the mouse stays free until it is closed.
-        if (SettingsMenu.IsOpen)
+        if (GameMenus.AnyOpen)
         {
             if (cursorLocked || Cursor.lockState == CursorLockMode.Locked)
                 SetCursorLocked(false);
@@ -641,7 +641,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     /// </summary>
     private void OnGUI()
     {
-        if (!IsSpawned || !IsOwner || SettingsMenu.IsOpen)
+        if (!IsSpawned || !IsOwner || GameMenus.AnyOpen)
             return;
 
         string hint = null;

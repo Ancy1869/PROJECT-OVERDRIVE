@@ -60,7 +60,7 @@ public sealed class LoadoutManager : NetworkBehaviour
     private int localCredits;
     private int localUltPoints;
     private readonly int[] localCharges = new int[HeroKit.AbilityCount];
-    private bool buyMenuToggled;
+    private bool wasDead;
     private bool localHasWeapon;
 
     private GUIStyle smallStyle;
@@ -162,6 +162,17 @@ public sealed class LoadoutManager : NetworkBehaviour
         ApplyDefaultCharges(loadout);
         ServerSync(clientId);
         ServerSendScores();
+    }
+
+    /// <summary>Server only: extra credits, e.g. from a cash machine.</summary>
+    public void ServerGiveCredits(ulong clientId, int amount)
+    {
+        if (!IsServer || amount <= 0)
+            return;
+
+        PlayerLoadout loadout = GetOrCreate(clientId);
+        loadout.credits = Mathf.Min(maxCredits, loadout.credits + amount);
+        ServerSync(clientId);
     }
 
     /// <summary>New match: fresh credits, default charges, empty ultimate. Hero choice is kept.</summary>
@@ -527,20 +538,30 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         MatchManager match = MatchManager.Instance;
         MatchPhase phase = match != null ? match.Phase : MatchPhase.Waiting;
+        bool dead = !MatchManager.LocalPlayerAlive;
 
-        // Back in the round: close the menu.
-        if (phase == MatchPhase.Live && MatchManager.LocalPlayerAlive)
-            buyMenuToggled = false;
-        else if (Keyboard.current.bKey.wasPressedThisFrame)
-            buyMenuToggled = !buyMenuToggled;
+        // Dying in a live round opens the menu once; respawning closes it.
+        bool deadInRound = dead && phase == MatchPhase.Live;
+        if (deadInRound && !wasDead)
+            GameMenus.Open(GameMenu.Buy);
+        else if (!dead && wasDead && GameMenus.Current == GameMenu.Buy)
+            GameMenus.Close();
 
-        if (IsBuyMenuVisible())
+        wasDead = dead && (wasDead || deadInRound);
+
+        // Standing at an own build socket, B belongs to the build menu.
+        bool atSocket = match != null && match.LocalCanBuildHere;
+
+        if (Keyboard.current.bKey.wasPressedThisFrame && !SettingsMenu.IsOpen && !atSocket)
         {
-            if (Keyboard.current.digit1Key.wasPressedThisFrame) BuyAbilityRpc(0);
-            if (Keyboard.current.digit2Key.wasPressedThisFrame) BuyAbilityRpc(1);
-            if (Keyboard.current.digit3Key.wasPressedThisFrame) BuyAbilityRpc(2);
-            if (Keyboard.current.digit4Key.wasPressedThisFrame) BuyWeaponRpc();
+            if (GameMenus.Current == GameMenu.Buy)
+                GameMenus.Close();
+            else if (IsChangeWindowOpen())
+                GameMenus.Open(GameMenu.Buy);
         }
+
+        if (GameMenus.Current == GameMenu.Buy && !IsChangeWindowOpen())
+            GameMenus.Close();
     }
 
     /// <summary>Waiting, countdown, or dead inside a live round.</summary>
@@ -557,15 +578,7 @@ public sealed class LoadoutManager : NetworkBehaviour
 
     private bool IsBuyMenuVisible()
     {
-        if (!IsChangeWindowOpen())
-            return false;
-
-        MatchManager match = MatchManager.Instance;
-        MatchPhase phase = match != null ? match.Phase : MatchPhase.Waiting;
-        bool dead = !MatchManager.LocalPlayerAlive;
-
-        // Dead in a live round: opens by itself. Otherwise B toggles it.
-        return buyMenuToggled || (dead && phase == MatchPhase.Live);
+        return GameMenus.Current == GameMenu.Buy && !SettingsMenu.IsOpen && IsChangeWindowOpen();
     }
 
     private void EnsureStyles()
@@ -741,7 +754,7 @@ public sealed class LoadoutManager : NetworkBehaviour
             string counter = ability.SelfManaged ? "PASSIVE" : localCharges[i] + "/" + ability.MaxCharges;
             GUI.Label(
                 new Rect(panel.x + 20f, rowY - 6f, 340f, 26f),
-                "[" + (i + 1) + "]  " + ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   " + counter,
+                ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   " + counter,
                 rowStyle);
             GUI.Label(
                 new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
@@ -759,8 +772,11 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         GUI.Label(
             new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
-            "Number keys also buy. Abilities recharge every round.\nBuy while dead or during the countdown. B closes the menu.",
+            "Click to buy. Abilities recharge every round.\nBuy while dead or during the buy phase.",
             smallStyle);
+
+        if (GUI.Button(new Rect(panel.x + panel.width - 92f, panel.y + 8f, 80f, 26f), "CLOSE"))
+            GameMenus.Close();
 
         GUI.depth = previousDepth;
     }
@@ -772,7 +788,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         bool free = MatchManager.Instance == null || MatchManager.Instance.Phase == MatchPhase.Waiting;
         bool owned = free || localHasWeapon;
 
-        GUI.Label(new Rect(panel.x + 20f, rowY - 6f, 340f, 26f), "[4]  " + name, rowStyle);
+        GUI.Label(new Rect(panel.x + 20f, rowY - 6f, 340f, 26f), name, rowStyle);
         GUI.Label(
             new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
             "<color=#b0b0b0>Main weapon. Lost if you are dead when the round ends.</color>",

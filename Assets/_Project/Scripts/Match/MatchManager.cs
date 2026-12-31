@@ -1270,7 +1270,12 @@ public sealed partial class MatchManager : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!IsSpawned || NetworkManager == null || Event.current.type != EventType.Repaint)
+        if (!IsSpawned || NetworkManager == null)
+            return;
+
+        DrawBuildMenu(); // has buttons, so it needs the mouse events too
+
+        if (Event.current.type != EventType.Repaint)
             return;
 
         EnsureStyles();

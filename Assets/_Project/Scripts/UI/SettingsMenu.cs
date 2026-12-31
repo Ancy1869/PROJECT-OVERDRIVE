@@ -31,6 +31,42 @@ public static class GameSettings
     }
 }
 
+public enum GameMenu
+{
+    None,
+    Buy,
+    Build
+}
+
+/// <summary>
+/// Which in-game menu is open. Every menu is used with the mouse: while one is open the cursor is
+/// free, so walking, shooting and abilities are off. ESC closes it.
+/// </summary>
+public static class GameMenus
+{
+    public static GameMenu Current { get; private set; }
+
+    public static bool AnyOpen => Current != GameMenu.None || SettingsMenu.IsOpen;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        Current = GameMenu.None;
+    }
+
+    public static void Open(GameMenu menu)
+    {
+        Current = menu;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
+    public static void Close()
+    {
+        Current = GameMenu.None;
+    }
+}
+
 /// <summary>
 /// The ESC menu (also reachable from the lobby). Created automatically, no scene setup needed.
 /// While it is open the mouse is free, so shooting and abilities are off.
@@ -86,6 +122,8 @@ public sealed class SettingsMenu : MonoBehaviour
 
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        GameMenus.Close();
+
         if (IsOpen)
             Close();
     }
@@ -97,6 +135,8 @@ public sealed class SettingsMenu : MonoBehaviour
 
         if (IsOpen)
             Close();
+        else if (GameMenus.Current != GameMenu.None)
+            GameMenus.Close();
         else
             Open();
     }

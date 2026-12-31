@@ -12,14 +12,24 @@ public enum GadgetType
     Camera = 3,     // reveals visible enemies to the team
     AmmoBox = 4,    // refills reserve ammo of teammates
     MedStation = 5, // heals teammates until it is used up
-    JumpPad = 6     // launches teammates
+    JumpPad = 6,    // launches teammates
+    Jammer = 7,     // enemies nearby cannot use abilities
+    CashMachine = 8 // pays the team credits while it stands
 }
 
 /// <summary>Names of the gadgets and the place where unlocking will hook in later.</summary>
 public static class GadgetCatalog
 {
     public static readonly string[] Names =
-        { "", "TURRET", "TRIPWIRE", "CAMERA", "AMMO BOX", "MED STATION", "JUMP PAD" };
+        { "", "TURRET", "TRIPWIRE", "CAMERA", "AMMO BOX", "MED STATION", "JUMP PAD",
+          "JAMMER", "CASH MACHINE" };
+
+    public static readonly string[] Descriptions =
+    {
+        "", "Shoots visible enemies", "Damages and reveals", "Reveals enemies it sees",
+        "Refills reserve ammo", "Heals your team", "Launches your team",
+        "Enemies nearby lose abilities", "Credits for your team"
+    };
 
     public const int MaxGadgetHealth = 100;
 
@@ -83,6 +93,10 @@ public sealed partial class MatchManager
     private const float CameraRange = 18f;
     private const float SupplyRadius = 3f;
     private const int MedStock = 150;
+    private const float JammerRange = 8f;
+    private const int CashPerPayout = 50;
+    private const float CashPayoutSeconds = 8f;
+    private const int CashStock = 400; // per team member, then the machine is empty
 
     // Foundry: two in the middle lane, two in each side lane, mirrored.
     private static readonly Vector3[] SocketPositions =
@@ -274,11 +288,14 @@ public sealed partial class MatchManager
 
         state.Gadget = gadget;
         state.Health = GadgetCatalog.MaxGadgetHealth;
-        state.Stock = gadget == (int)GadgetType.MedStation ? MedStock : 0;
+        state.Stock = gadget == (int)GadgetType.MedStation ? MedStock
+            : gadget == (int)GadgetType.CashMachine ? CashStock : 0;
         state.Builder = sender;
         sockets[index] = state;
 
-        gadgetReadyAt[index] = NetworkManager.ServerTime.Time + 1d; // short set-up time
+        // Short set-up time; the cash machine pays for the first time after a full interval.
+        gadgetReadyAt[index] = NetworkManager.ServerTime.Time
+            + (gadget == (int)GadgetType.CashMachine ? CashPayoutSeconds : 1d);
         turretHadTarget[index] = false;
     }
 
@@ -392,7 +409,40 @@ public sealed partial class MatchManager
                     state.Gadget = (int)GadgetType.None;
 
                 break;
+
+            case GadgetType.CashMachine:
+                if (phase.Value != MatchPhase.Live || LoadoutManager.Instance == null)
+                    break; // no farming while waiting for players
+
+                gadgetReadyAt[index] = now + CashPayoutSeconds;
+                foreach (KeyValuePair<ulong, int> member in teamByClient)
+                {
+                    if (member.Value == state.Owner)
+                        LoadoutManager.Instance.ServerGiveCredits(member.Key, CashPerPayout);
+                }
+
+                state.Stock -= CashPerPayout;
+                if (state.Stock <= 0)
+                    state.Gadget = (int)GadgetType.None;
+
+                break;
         }
+    }
+
+    /// <summary>Is this player inside an enemy jammer? Works on the server and on clients.</summary>
+    public bool IsJammed(NetworkPlayerHealth player)
+    {
+        if (player == null || player.Team < 0 || !SocketsActive)
+            return false;
+
+        for (int i = 0; i < sockets.Count && i < SocketPositions.Length; i++)
+        {
+            SocketState state = sockets[i];
+            if (state.Gadget == (int)GadgetType.Jammer && state.Owner != player.Team && IsNear(player, i, JammerRange))
+                return true;
+        }
+
+        return false;
     }
 
     private void ServerGadgetDamage(NetworkPlayerHealth target, int damage, SocketState state)
@@ -537,23 +587,24 @@ public sealed partial class MatchManager
         return -1;
     }
 
+    /// <summary>True while the local player could build: B then opens the build menu.</summary>
+    public bool LocalCanBuildHere => IsSpawned && BuildableSocket() >= 0;
+
     private void ReadBuildKeys()
     {
-        Keyboard keyboard = Keyboard.current;
-        int index = keyboard != null && !SettingsMenu.IsOpen ? BuildableSocket() : -1;
-        if (index < 0)
+        bool canBuild = BuildableSocket() >= 0;
+
+        if (GameMenus.Current == GameMenu.Build && !canBuild)
+            GameMenus.Close();
+
+        if (!canBuild || SettingsMenu.IsOpen || Keyboard.current == null
+            || !Keyboard.current.bKey.wasPressedThisFrame)
             return;
 
-        GadgetType gadget = GadgetType.None;
-        if (keyboard.digit5Key.wasPressedThisFrame) gadget = GadgetType.Turret;
-        else if (keyboard.digit6Key.wasPressedThisFrame) gadget = GadgetType.Tripwire;
-        else if (keyboard.digit7Key.wasPressedThisFrame) gadget = GadgetType.Camera;
-        else if (keyboard.digit8Key.wasPressedThisFrame) gadget = GadgetType.AmmoBox;
-        else if (keyboard.digit9Key.wasPressedThisFrame) gadget = GadgetType.MedStation;
-        else if (keyboard.digit0Key.wasPressedThisFrame) gadget = GadgetType.JumpPad;
-
-        if (gadget != GadgetType.None)
-            BuildGadgetRpc(index, (int)gadget);
+        if (GameMenus.Current == GameMenu.Build)
+            GameMenus.Close();
+        else
+            GameMenus.Open(GameMenu.Build);
     }
 
     private void TryJumpPad(int index)
@@ -617,6 +668,24 @@ public sealed partial class MatchManager
                 Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(0.5f, 0.16f, 0.16f), new Color(0.1f, 0.85f, 0.3f));
                 Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(0.16f, 0.5f, 0.16f), new Color(0.1f, 0.85f, 0.3f));
                 break;
+            case GadgetType.Jammer:
+            {
+                Color purple = new Color(0.65f, 0.25f, 0.95f);
+                Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.8f, 0f), new Vector3(0.14f, 0.75f, 0.14f), dark);
+                Part(root, PrimitiveType.Sphere, new Vector3(0f, 1.65f, 0f), Vector3.one * 0.35f, purple);
+                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.3f, 0f), new Vector3(0.9f, 0.07f, 0.07f), team);
+
+                // Everybody can see how far it reaches.
+                LineRenderer range = ZoneVisuals.CreateRing(root.transform, "Jammer Range", 0.12f, purple);
+                ZoneVisuals.SetRing(range, SocketPositions[index] + Vector3.up * 0.12f, JammerRange);
+                break;
+            }
+
+            case GadgetType.CashMachine:
+                Part(root, PrimitiveType.Cube, new Vector3(0f, 0.75f, 0f), new Vector3(0.75f, 1.3f, 0.55f), dark);
+                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.05f, 0.29f), new Vector3(0.5f, 0.32f, 0.04f), new Color(0.2f, 0.9f, 0.45f));
+                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.46f, 0f), new Vector3(0.8f, 0.14f, 0.6f), team);
+                break;
             case GadgetType.JumpPad:
                 Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.16f, 0f), new Vector3(1.8f, 0.06f, 1.8f), team);
                 break;
@@ -678,6 +747,16 @@ public sealed partial class MatchManager
 
         DrawRevealed(view);
 
+        NetworkClient local = NetworkManager.LocalClient;
+        if (local != null && local.PlayerObject != null
+            && local.PlayerObject.TryGetComponent(out NetworkPlayerHealth own) && IsJammed(own))
+        {
+            Color previous = GUI.color;
+            GUI.color = new Color(0.8f, 0.45f, 1f, 1f);
+            GUI.Label(new Rect(0f, Screen.height - 185f, Screen.width, 24f), "JAMMED  -  NO ABILITIES", socketStyle);
+            GUI.color = previous;
+        }
+
         int buildable = BuildableSocket();
 
         for (int i = 0; i < sockets.Count && i < SocketPositions.Length; i++)
@@ -701,18 +780,44 @@ public sealed partial class MatchManager
                 GUI.color = previous;
             }
 
-            if (i == buildable)
-                DrawBuildMenu();
+            if (i == buildable && GameMenus.Current == GameMenu.None)
+                GUI.Label(new Rect(0f, Screen.height - 160f, Screen.width, 24f), "B: BUILD", socketStyle);
         }
     }
 
+    /// <summary>The build menu (mouse). Needs every GUI event, not only repaint.</summary>
     private void DrawBuildMenu()
     {
-        Rect area = new Rect(Screen.width * 0.5f - 330f, Screen.height - 200f, 660f, 54f);
-        GUI.Box(area, GUIContent.none);
-        GUI.Label(new Rect(area.x, area.y + 4f, area.width, 22f), "BUILD  (number key)", socketStyle);
-        GUI.Label(new Rect(area.x, area.y + 28f, area.width, 22f),
-            "5 TURRET    6 TRIPWIRE    7 CAMERA    8 AMMO    9 MED    0 JUMP PAD", socketStyle);
+        int index = GameMenus.Current == GameMenu.Build && !SettingsMenu.IsOpen ? BuildableSocket() : -1;
+        if (index < 0)
+            return;
+
+        const float width = 560f;
+        const float height = 320f;
+        Rect panel = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
+
+        GUI.depth = -500;
+        GUI.Box(panel, GUIContent.none);
+        GUI.Box(panel, GUIContent.none); // drawn twice: the default box alone is hard to read
+        GUI.Label(new Rect(panel.x, panel.y + 10f, width, 24f), "BUILD", socketStyle ?? GUI.skin.label);
+
+        for (int gadget = 1; gadget < GadgetCatalog.Names.Length; gadget++)
+        {
+            int cell = gadget - 1;
+            Rect button = new Rect(panel.x + 16f + (cell % 2) * 268f, panel.y + 44f + (cell / 2) * 56f, 260f, 50f);
+
+            GUI.enabled = GadgetCatalog.IsUnlocked(NetworkManager.LocalClientId, (GadgetType)gadget);
+            if (GUI.Button(button, GadgetCatalog.Names[gadget] + "\n" + GadgetCatalog.Descriptions[gadget]))
+            {
+                BuildGadgetRpc(index, gadget);
+                GameMenus.Close();
+            }
+        }
+
+        GUI.enabled = true;
+
+        if (GUI.Button(new Rect(panel.x + width * 0.5f - 80f, panel.y + height - 44f, 160f, 30f), "CLOSE  [B]"))
+            GameMenus.Close();
     }
 
     private void DrawRevealed(Camera view)
