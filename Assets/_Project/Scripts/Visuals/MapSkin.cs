@@ -221,7 +221,7 @@ public sealed class MapSkin : MonoBehaviour
     private void AddTeamLight(Color color, float side)
     {
         // Above the spawn of that team: x from the size of the map.
-        float spawnX = name == FoundryMap.RootName ? 34f : 0f;
+        float spawnX = name == FoundryMap.RootName ? 49f : 0f;
         foreach (TeamSpawnPoint spawn in FindObjectsByType<TeamSpawnPoint>(FindObjectsSortMode.None))
         {
             if (spawnX == 0f && spawn.transform.position.x * side > 0f)
