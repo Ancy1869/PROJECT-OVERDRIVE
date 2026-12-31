@@ -19,6 +19,9 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(NetworkObject))]
 public sealed class NetworkHitscanWeapon : NetworkBehaviour
 {
+    private const float HeadStartsAbovePivot = 0.5f; // pivot = capsule centre, top = +1 m
+    private const float HeadshotMultiplier = 2f;
+
     private const float EquipSeconds = 0.35f;
     private const float AltFireLockSeconds = 0.6f;
 
@@ -708,6 +711,8 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         List<Vector3> impactPoints = new List<Vector3>();
         List<Vector3> impactNormals = new List<Vector3>();
 
+        bool anyHeadshot = false;
+
         for (int pellet = 0; pellet < pellets; pellet++)
         {
             Vector3 direction = pellets > 1 || spread > 0f
@@ -734,15 +739,20 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             if (hit == null)
                 continue;
 
+            // The top of the capsule is the head.
+            bool head = surface.point.y - hit.transform.position.y > HeadStartsAbovePivot;
+            float headFactor = head ? HeadshotMultiplier : 1f;
+            anyHeadshot |= head;
+
             int index = targets.IndexOf(hit);
             if (index < 0)
             {
                 targets.Add(hit);
-                targetDamage.Add(pelletDamage * damageMultiplier);
+                targetDamage.Add(pelletDamage * damageMultiplier * headFactor);
             }
             else
             {
-                targetDamage[index] += pelletDamage * damageMultiplier;
+                targetDamage[index] += pelletDamage * damageMultiplier * headFactor;
             }
         }
 
@@ -778,7 +788,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             BulletImpactRpc(impactPoints.ToArray(), impactNormals.ToArray());
 
         if (anyHit || cardShot)
-            ConfirmHitRpc(anyKill);
+            ConfirmHitRpc(anyKill, anyHeadshot);
 
         // Last bullet fired: reload automatically.
         if (mag.Value <= 0)
@@ -868,10 +878,12 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     /// Sent by the server to the shooter only, after the server confirmed the hit.
     /// </summary>
     [Rpc(SendTo.Owner, Delivery = RpcDelivery.Reliable)]
-    private void ConfirmHitRpc(bool targetEliminated)
+    private void ConfirmHitRpc(bool targetEliminated, bool headshot)
     {
         if (targetEliminated)
             CombatFeedback.PlayKillConfirm();
+        else if (headshot)
+            CombatFeedback.PlayHeadshotConfirm();
         else
             CombatFeedback.PlayHitConfirm();
     }

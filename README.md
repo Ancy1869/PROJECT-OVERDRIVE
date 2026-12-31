@@ -86,6 +86,10 @@ in the Console if the prefab had a different setting), so an outdated prefab can
 screen says why (window without focus, mouse free, controller disabled); the Console logs `[Move] own player spawned ...` for every spawn. Testing two
 windows on one PC: only the window with focus receives keys; the cursor lock is taken again when the window gets focus back or on the next click.
 
+## Headshots
+
+Weapon hits on the top of the body deal double damage and play a higher hit sound.
+
 ## Settings
 
 **ESC** (or the button in the lobby) opens mouse sensitivity, volume and field of view; saved on the PC (`SettingsMenu.cs`).

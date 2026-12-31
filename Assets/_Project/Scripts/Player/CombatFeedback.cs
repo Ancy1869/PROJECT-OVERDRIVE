@@ -22,6 +22,7 @@ public sealed class CombatFeedback : MonoBehaviour
     private static CombatFeedback instance;
 
     private AudioSource audioSource;
+    private AudioSource headSource; // own source because of the different pitch
     private AudioClip hitClip;
     private AudioClip killClip;
     private AudioClip damageClip;
@@ -55,6 +56,13 @@ public sealed class CombatFeedback : MonoBehaviour
     {
         if (instance != null)
             instance.Play(instance.hitClip, 0.8f);
+    }
+
+    /// <summary>Shooter: server confirmed a hit on an enemy's head (higher pitched "ding").</summary>
+    public static void PlayHeadshotConfirm()
+    {
+        if (instance != null)
+            instance.headSource.PlayOneShot(instance.hitClip, 1f);
     }
 
     /// <summary>Shooter: server confirmed that the hit eliminated the enemy.</summary>
@@ -118,6 +126,11 @@ public sealed class CombatFeedback : MonoBehaviour
         audioSource = gameObject.AddComponent<AudioSource>();
         audioSource.playOnAwake = false;
         audioSource.spatialBlend = 0f; // 2D: feedback is not positional.
+
+        headSource = gameObject.AddComponent<AudioSource>();
+        headSource.playOnAwake = false;
+        headSource.spatialBlend = 0f;
+        headSource.pitch = 1.7f;
 
         int rate = AudioSettings.outputSampleRate;
         hitClip = Resources.Load<AudioClip>("Feedback/Hit") ?? SynthHit(rate);
