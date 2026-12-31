@@ -170,3 +170,6 @@ One-time setup: link the project to a Unity project (`Project Settings > Service
 The `Skirmish` scene can still be started directly with its own Host / Client buttons for development.
 Known limits of this stage: the host has a latency advantage and can cheat, and there is no host migration. Early Access replaces the host with a dedicated server;
 only the networking layer (`MatchmakingFlow`) changes for that, the match rules stay.
+
+## Branch `visuals`
+Polished look on top of the prototype (`main`). Code in `Assets/_Project/Scripts/Visuals/`: sun, sky, fog, post processing, map surfaces and glowing team trims. Gameplay changes go to `main` and are merged into this branch.
