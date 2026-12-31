@@ -39,7 +39,7 @@ Setup note: run `Tools > PROJECT OVERDRIVE > Rebuild Test Setup` (adds `PlayerAb
 
 ## Agent select (pre-match)
 Every match starts with the **agent select**: all players leave the arena, pick a hero and **lock in** (30 s, or earlier when everybody locked in).
-Click a hero card or press 1-5, then **LOCK IN** (or Enter). A hero can only be locked **once per team**. Whoever does not lock in gets the hero
+Click a portrait at the bottom, then **LOCK IN** (or Enter). Your team is on the left, the enemy (picks hidden) on the right; hover the ability tiles for details. Optional art: `Resources/Heroes/<Name>/Portrait` and `Splash`. A hero can only be locked **once per team**. Whoever does not lock in gets the hero
 they are on (or a free one if a teammate took it). Then round 1 starts and everybody spawns as their hero. The hero cannot be changed during the match.
 Players who join later skip the select and get a hero no teammate plays. Rules: `MatchManager` (Hero select section). UI: `HeroSelectScreen.cs`.
 
