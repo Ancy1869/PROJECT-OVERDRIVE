@@ -9,7 +9,7 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public sealed class VisualDirector : MonoBehaviour
 {
-    private static readonly string[] MapRoots = { "Skirmish Map", "Foundry Map", "Harbor Map", "Citadel Map" };
+    private static readonly string[] MapRoots = { "Skirmish Map", "Foundry Map", "Citadel Map" };
 
     private VolumeProfile profile;
     private Material sky;
