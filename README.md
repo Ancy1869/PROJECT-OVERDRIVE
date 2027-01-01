@@ -105,8 +105,7 @@ Silenced shotgun (buy) and chains (6 m, no ammo). **Q** thorn trap (damage + slo
 | Map | Mode | Size | Extras |
 |---|---|---|---|
 | SKIRMISH | 1v1 | small | - |
-| FOUNDRY | 3v3 | 96 x 66 | breakable walls, jump pads |
-| HARBOR | 3v3 | 100 x 70 | doors, breakable walls, ziplines, jump pads |
+| FOUNDRY | 3v3 | 100 x 70 | doors, breakable walls, ziplines, jump pads |
 | CITADEL | 6v6 | 160 x 110 | all of them, 8 sockets |
 
 The map picks the player count; the host can press **START NOW** with at least two players. **F** uses ziplines and door switches (Space lets go), shoot orange walls to break them, minimap top left. Layouts: `Match/MapLayouts.cs` (this replaces the older Foundry size above).

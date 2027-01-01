@@ -11,72 +11,18 @@ public static class MapLayouts
         switch (map)
         {
             case GameMaps.Foundry: return Foundry();
-            case GameMaps.Harbor: return Harbor();
             case GameMaps.Citadel: return Citadel();
             default: return null; // the small map is the scene itself
         }
     }
 
-    // ------------------------------------------------------------ 3v3, classic
+    // ------------------------------------------------------- 3v3, the main map
 
     private static MapLayout Foundry()
     {
         MapLayout m = new MapLayout
         {
             RootName = "Foundry Map",
-            HalfSize = new Vector2(48f, 33f),
-            SpawnX = 42f,
-            SpawnWallX = 36f,
-            ExitZ = new[] { -22f, 0f, 22f },
-            SpawnZ = new[] { -6f, 0f, 6f },
-            CaptureZoneZ = 23f,
-            ZoneStartRadius = 60f,
-            ZoneEndRadius = 8f,
-            ZoneStartDelaySeconds = 40f,
-            ZoneShrinkSeconds = 120f
-        };
-
-        m.Quad("Spawn Wall", 36f, 11f, 1f, 4f, 16f);
-        m.Quad("Spawn Wall", 36f, 29f, 1f, 4f, 8f);
-        m.Quad("Center Block", 0f, 0f, 6f, 3.5f, 6f);
-        m.Quad("Exit Cover", 29f, 0f, 2f, 2.5f, 5f);
-
-        m.Quad("Lane Wall", 10f, 11f, 12f, 5f, 1.5f);
-        m.Quad("Lane Wall", 25f, 11f, 8f, 5f, 1.5f);
-        m.Quad("Mid Wall", 15.5f, 8.5f, 1f, 4f, 5f);
-        m.Quad("Mid Wall", 10.5f, 4.5f, 1f, 3.5f, 3f);
-        m.Quad("Low Cover", 20f, 3f, 3f, 1.2f, 2f);
-        m.Quad("Side Wall", 21f, 14.5f, 1f, 4f, 6f);
-        m.Quad("Side Wall", 10f, 29.5f, 1f, 4f, 7f);
-        m.Quad("Side Wall", 26f, 16.5f, 1f, 4f, 9.5f);
-        m.Quad("Back Wall", 30f, 23f, 4f, 4f, 1f);
-
-        m.Quad("Crate", 13f, 18f, 3f, 1.2f, 3f);
-        m.Quad("Pillar", 6f, 29f, 2f, 4f, 2f);
-        m.Quad("Container", 18f, 28f, 5f, 3f, 3f);
-        m.Quad("Platform", 32f, 29f, 4f, 1f, 4f);
-        m.Quad("Corner Cover", 31f, 16f, 1.5f, 4f, 4f);
-
-        m.Breakable(18.5f, 11f, 5f, 4f, 0.8f);
-        m.Pad(33f, 6f, -1f, 0f);
-        m.Pad(-33f, 6f, 1f, 0f);
-        m.Pad(33f, -6f, -1f, 0f);
-        m.Pad(-33f, -6f, 1f, 0f);
-
-        m.SetSockets(
-            new Vector3(0f, 0f, -8f), new Vector3(0f, 0f, 8f),
-            new Vector3(-15.5f, 0f, -23f), new Vector3(15.5f, 0f, -23f),
-            new Vector3(-15.5f, 0f, 23f), new Vector3(15.5f, 0f, 23f));
-        return m;
-    }
-
-    // ------------------------------------------- 3v3, main map with all features
-
-    private static MapLayout Harbor()
-    {
-        MapLayout m = new MapLayout
-        {
-            RootName = "Harbor Map",
             HalfSize = new Vector2(50f, 35f),
             SpawnX = 44f,
             SpawnWallX = 38f,
@@ -108,6 +54,11 @@ public static class MapLayouts
         m.Quad("Cover", 33f, 31f, 3f, 2f, 3f);
         m.Quad("Low Cover", 7f, 19f, 3f, 1.2f, 2f);
 
+        // Connectors and corners that give the outer lanes more turns.
+        m.Quad("Mid Wall", 21f, 12.5f, 1f, 4f, 5f);
+        m.Quad("Back Wall", 31f, 23f, 4f, 4f, 1f);
+        m.Quad("Corner Cover", 35f, 17f, 1.5f, 4f, 4f);
+
         m.Breakable(10f, 25f, 1f, 4f, 8f);
         m.Breakable(20f, 19f, 1f, 4f, 7f);
 
@@ -124,6 +75,11 @@ public static class MapLayouts
 
         m.Pad(20f, 0f, -1f, 0f);
         m.Pad(-20f, 0f, 1f, 0f);
+
+        m.Pad(35f, 6f, -1f, 0f);
+        m.Pad(-35f, 6f, 1f, 0f);
+        m.Pad(35f, -6f, -1f, 0f);
+        m.Pad(-35f, -6f, 1f, 0f);
 
         m.SetSockets(
             new Vector3(0f, 0f, -6f), new Vector3(0f, 0f, 6f),

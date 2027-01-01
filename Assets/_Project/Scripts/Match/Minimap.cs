@@ -9,7 +9,7 @@ using UnityEngine;
 public sealed class Minimap : MonoBehaviour
 {
     private const float Size = 250f;
-    private static readonly string[] MapRoots = { "Skirmish Map", "Foundry Map", "Harbor Map", "Citadel Map" };
+    private static readonly string[] MapRoots = { "Skirmish Map", "Foundry Map", "Citadel Map" };
 
     private struct Shape
     {
