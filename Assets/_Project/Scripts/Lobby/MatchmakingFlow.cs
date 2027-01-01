@@ -15,6 +15,7 @@ public enum MatchmakingState
     Connecting,        // signing in to Unity services
     Searching,         // quick join / creating a session
     WaitingForPlayers, // in a session, waiting until it is full
+    AgentSelect,        // match is full; players choose an agent
     StartingMatch,     // host is loading the game scene
     InMatch,
     Error
@@ -69,6 +70,7 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
     private ISession session;
     private bool cancelRequested;
     private bool leaving;
+    private bool agentSelectionConfirmed;
 
     private NetworkManager subscribedManager;
 
@@ -286,20 +288,21 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
             return;
         }
 
-        if (state != MatchmakingState.WaitingForPlayers)
-            return;
-
-        NetworkManager manager = NetworkManager.Singleton;
-        if (manager == null || !manager.IsListening || !manager.IsHost)
-            return;
-
-        // Everybody is connected through the relay: lock the session and start.
-        if (manager.ConnectedClientsIds.Count >= PlayersPerMatch)
-            BeginMatch();
+        if (state == MatchmakingState.WaitingForPlayers && session != null && session.PlayerCount >= PlayersPerMatch)
+        {
+            // Every client observes the full session and enters agent select locally.
+            // The host starts the network scene only after confirming its own selection.
+            state = MatchmakingState.AgentSelect;
+            agentSelectionConfirmed = false;
+            message = "Match found. Select your agent.";
+        }
     }
 
     private async void BeginMatch()
     {
+        if (state != MatchmakingState.AgentSelect && state != MatchmakingState.WaitingForPlayers)
+            return;
+
         state = MatchmakingState.StartingMatch;
         message = "Starting match...";
 
@@ -603,6 +606,7 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
         state = MatchmakingState.Idle;
         message = string.Empty;
         cancelRequested = false;
+        agentSelectionConfirmed = false;
     }
 
     // ---------------------------------------------------------------------- UI
