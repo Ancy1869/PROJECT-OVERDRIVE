@@ -98,36 +98,36 @@ public sealed partial class MatchManager
     private const float CashPayoutSeconds = 8f;
     private const int CashStock = 400; // per team member, then the machine is empty
 
-    // Foundry: two in the middle lane, two in each side lane, mirrored.
-    private static readonly Vector3[] SocketPositions =
-    {
-        new Vector3(0f, 0f, -9f), new Vector3(0f, 0f, 9f),
-        new Vector3(-18f, 0f, -27f), new Vector3(18f, 0f, -27f),
-        new Vector3(-18f, 0f, 27f), new Vector3(18f, 0f, 27f)
-    };
-
-    // Direction a tripwire spans: across the lane.
-    private static readonly Vector3[] SocketAxes =
-    {
-        Vector3.right, Vector3.right,
-        Vector3.forward, Vector3.forward,
-        Vector3.forward, Vector3.forward
-    };
+    // Where the build sockets of the current map are (none on the small map).
+    private const int MaxSockets = 10;
+    private static readonly Vector3[] NoSockets = new Vector3[0];
+    private Vector3[] SocketPositions => layout != null ? layout.Sockets : NoSockets;
+    private Vector3[] SocketAxes => layout != null ? layout.SocketAxes : NoSockets; // tripwire direction
 
     private readonly NetworkList<SocketState> sockets = new NetworkList<SocketState>();
 
     // server only
-    private readonly double[] gadgetReadyAt = new double[SocketPositions.Length];
-    private readonly bool[] turretHadTarget = new bool[SocketPositions.Length];
+    private readonly double[] gadgetReadyAt = new double[MaxSockets];
+    private readonly bool[] turretHadTarget = new bool[MaxSockets];
     private double nextSocketTick;
 
     // local
-    private readonly GameObject[] socketVisuals = new GameObject[SocketPositions.Length];
-    private readonly int[] socketVisualKey = new int[SocketPositions.Length];
+    private readonly GameObject[] socketVisuals = new GameObject[MaxSockets];
+    private readonly int[] socketVisualKey = new int[MaxSockets];
     private readonly Dictionary<ulong, float> revealedUntil = new Dictionary<ulong, float>();
     private float nextJumpPadTime;
     private Material socketMaterialBase;
     private GUIStyle socketStyle;
+
+    public bool IsRevealed(ulong clientId) =>
+        revealedUntil.TryGetValue(clientId, out float until) && Time.time <= until;
+
+    /// <summary>For the minimap: position and owning team (-1 = nobody) of every socket.</summary>
+    public void ForEachSocket(System.Action<Vector3, int> action)
+    {
+        for (int i = 0; i < sockets.Count && i < SocketPositions.Length; i++)
+            action(SocketPositions[i], sockets[i].Owner);
+    }
 
     private bool SocketsActive =>
         phase.Value == MatchPhase.Live || phase.Value == MatchPhase.Waiting;
@@ -139,7 +139,7 @@ public sealed partial class MatchManager
         if (!IsServer)
             return;
 
-        if (mapId.Value != GameMaps.Foundry)
+        if (layout == null)
             return;
 
         SocketState neutral = new SocketState { Owner = -1, Capturer = -1 };

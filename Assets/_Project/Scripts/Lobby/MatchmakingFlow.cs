@@ -40,24 +40,23 @@ public sealed class MatchmakingFlow : MonoBehaviour
     public const string LobbySceneName = "Lobby";
     public const string GameSceneName = "Skirmish";
 
-    private const int DefaultPlayersPerMatch = 2;
     private static int playersPerMatch;
 
     /// <summary>
-    /// Players per match. 2 = one per team (test setup). For solo tests start the game with
-    /// "-players 1". Later this becomes a lobby setting.
+    /// Players per match: given by the picked map (1v1, 3v3, 6v6). "-players n" on the command
+    /// line overrides it for tests; the host can also start early with a button.
     /// </summary>
     public static int PlayersPerMatch
     {
         get
         {
-            if (playersPerMatch <= 0)
+            if (playersPerMatch == 0)
             {
                 string value = GetCommandLineValue("-players");
-                playersPerMatch = int.TryParse(value, out int parsed) && parsed >= 1 ? parsed : DefaultPlayersPerMatch;
+                playersPerMatch = int.TryParse(value, out int parsed) && parsed >= 1 ? parsed : -1;
             }
 
-            return playersPerMatch;
+            return playersPerMatch > 0 ? playersPerMatch : GameMaps.PlayersOn(GameMaps.Selected);
         }
     }
 
@@ -699,7 +698,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
         for (int i = 0; i < GameMaps.Names.Length; i++)
         {
             bool picked = GameMaps.Selected == i;
-            Rect mapRect = new Rect(centerX - 230f + i * 235f, top + 180f, 225f, 36f);
+            Rect mapRect = new Rect(centerX - 386f + i * 194f, top + 180f, 188f, 36f);
 
             if (GUI.Button(mapRect, picked ? "> " + GameMaps.Names[i] + " <" : GameMaps.Names[i]) && !picked)
                 GameMaps.Selected = i;
@@ -716,6 +715,13 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         if (!string.IsNullOrEmpty(status))
             GUI.Label(new Rect(centerX - 300f, top + 228f, 600f, 90f), status, textStyle);
+
+        // Not full yet: the host can start with whoever is there (at least two).
+        NetworkManager network = NetworkManager.Singleton;
+        if (state == MatchmakingState.WaitingForPlayers && network != null && network.IsListening && network.IsHost
+            && network.ConnectedClientsIds.Count >= 2
+            && GUI.Button(new Rect(centerX - 110f, top + 288f, 220f, 34f), "START NOW"))
+            BeginMatch();
 
         if (GUI.Button(new Rect(centerX - 80f, top + 330f, 160f, 36f), "SETTINGS  [ESC]"))
             SettingsMenu.Open();

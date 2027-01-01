@@ -185,6 +185,9 @@ public sealed partial class MatchManager : NetworkBehaviour
         if (!Application.isBatchMode && GetComponent<MatchEndScreen>() == null)
             gameObject.AddComponent<MatchEndScreen>();
 
+        if (!Application.isBatchMode && GetComponent<Minimap>() == null)
+            gameObject.AddComponent<Minimap>();
+
         if (!IsServer)
             return;
 
@@ -232,6 +235,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         UpdateZoneVisual();
         UpdateSpawnBarriers();
         UpdateSockets();
+        UpdateMapProps();
 
         if (!IsServer)
             return;
@@ -241,6 +245,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         ServerEnsurePlayersSpawned();
         ServerTickSockets(now);
         ThornTraps.ServerTick();
+        ServerTickMapProps(now);
 
         if (phase.Value != MatchPhase.Waiting && !TeamsPopulated())
         {
@@ -396,6 +401,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         DeadMansHandServer.AbortAll();
         ServerResetSockets();
         ThornTraps.Clear();
+        ServerResetMapProps();
         selections.Clear();
         scoreTeam0.Value = 0;
         scoreTeam1.Value = 0;
@@ -668,6 +674,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         CaptureZone.ServerResetAll();
         ServerResetSockets();
         ThornTraps.Clear();
+        ServerResetMapProps();
 
         // Abilities recharge before every round.
         if (LoadoutManager.Instance != null)
@@ -771,7 +778,6 @@ public sealed partial class MatchManager : NetworkBehaviour
 
     public MatchPhase Phase => phase.Value;
     public int Score(int team) => team == 0 ? scoreTeam0.Value : scoreTeam1.Value;
-    public int LocalTeam => localTeam;
     public float PhaseSecondsLeft => Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
     public int RoundNumber => roundNumber.Value;
 
@@ -954,25 +960,30 @@ public sealed partial class MatchManager : NetworkBehaviour
     /// <summary>Every machine: turns the scene into the chosen map and adapts the rules to its size.</summary>
     private void ApplyMap(int map)
     {
-        if (map != GameMaps.Foundry)
+        if (layout != null)
+            return; // built already
+
+        layout = MapLayouts.Get(map);
+        if (layout == null)
             return; // the scene already is the small map
 
-        FoundryMap.Build(gameObject.scene);
+        GameObject built = MapBuilder.Build(gameObject.scene, layout);
+        BuildMapProps(built);
 
-        zoneStartRadius = FoundryMap.ZoneStartRadius;
-        zoneEndRadius = FoundryMap.ZoneEndRadius;
-        zoneStartDelaySeconds = FoundryMap.ZoneStartDelaySeconds;
-        zoneShrinkSeconds = FoundryMap.ZoneShrinkSeconds;
+        zoneStartRadius = layout.ZoneStartRadius;
+        zoneEndRadius = layout.ZoneEndRadius;
+        zoneStartDelaySeconds = layout.ZoneStartDelaySeconds;
+        zoneShrinkSeconds = layout.ZoneShrinkSeconds;
 
-        spawnBarrierX = FoundryMap.SpawnWallX;
-        spawnBarrierWidth = FoundryMap.ExitWidth;
-        spawnExitZ = FoundryMap.ExitZ;
+        spawnBarrierX = layout.SpawnWallX;
+        spawnBarrierWidth = layout.ExitWidth;
+        spawnExitZ = layout.ExitZ;
         DestroySpawnBarriers();
 
         foreach (CaptureZone zone in FindObjectsByType<CaptureZone>(FindObjectsSortMode.None))
         {
             Vector3 position = zone.transform.position;
-            zone.MoveTo(new Vector3(0f, position.y, position.z < 0f ? -FoundryMap.CaptureZoneZ : FoundryMap.CaptureZoneZ));
+            zone.MoveTo(new Vector3(0f, position.y, position.z < 0f ? -layout.CaptureZoneZ : layout.CaptureZoneZ));
         }
     }
 
@@ -1295,6 +1306,7 @@ public sealed partial class MatchManager : NetworkBehaviour
 
         EnsureStyles();
         DrawSockets();
+        DrawMapPrompt();
 
         if (PlayerAbilities.Local != null && PlayerAbilities.Local.IsRooted && localPlayerAlive)
             GUI.Label(new Rect(0f, Screen.height - 210f, Screen.width, 24f), "SHACKLED  -  YOU CANNOT MOVE");
