@@ -295,7 +295,8 @@ public sealed partial class PlayerAbilities
         else if (!consoleUp.Value && consoleVisual != null)
             Destroy(consoleVisual);
 
-        if (!beaconUp.Value && beaconVisual != null && (!IsOwner || Time.time >= beaconHudUntil))
+        // Not tied to beaconUp: the value can arrive after the RPC that builds the beacon.
+        if (beaconVisual != null && !MatchManager.CombatAllowed)
             Destroy(beaconVisual);
 
         if (darkActive.Value && darkForm == null)
