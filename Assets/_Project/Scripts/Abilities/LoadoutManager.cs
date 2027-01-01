@@ -781,80 +781,128 @@ public sealed class LoadoutManager : NetworkBehaviour
 
     private void DrawBuyMenu()
     {
-        const float width = 520f;
-        const float height = 318f;
-        Rect panel = new Rect(
-            Screen.width * 0.5f - width * 0.5f,
-            Screen.height * 0.5f - height * 0.5f - 40f,
-            width,
-            height);
-
+        const float designWidth = 1440f;
+        const float designHeight = 900f;
+        float scale = Mathf.Min(1f, Screen.width / designWidth, Screen.height / designHeight);
+        Matrix4x4 previousMatrix = GUI.matrix;
         Color previousColor = GUI.color;
         int previousDepth = GUI.depth;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
         GUI.depth = -500;
 
-        GUI.color = new Color(1f, 1f, 1f, 0.97f);
-        GUI.Box(panel, GUIContent.none);
-        GUI.color = previousColor;
+        float canvasWidth = Screen.width / scale;
+        float canvasHeight = Screen.height / scale;
+        Rect panel = new Rect((canvasWidth - 1160f) * 0.5f, (canvasHeight - 700f) * 0.5f, 1160f, 700f);
 
-        GUI.Label(new Rect(panel.x, panel.y + 8f, panel.width, 28f), "BUY", titleStyle);
-        GUI.Label(new Rect(panel.x, panel.y + 36f, panel.width, 22f), "CREDITS  " + localCredits, smallStyle);
+        // Dark, high-contrast shop shell inspired by the PROJECT OVERDRIVE lobby.
+        ShopFill(new Rect(0f, 0f, canvasWidth, canvasHeight), new Color(0.005f, 0.004f, 0.008f, 0.78f));
+        ShopFill(panel, new Color(0.035f, 0.03f, 0.04f, 0.985f));
+        ShopFill(new Rect(panel.x, panel.y, panel.width, 4f), new Color(1f, 0.18f, 0.25f, 1f));
+        ShopFill(new Rect(panel.x, panel.y + 104f, panel.width, 1f), new Color(1f, 1f, 1f, 0.12f));
+
+        GUIStyle eyebrow = new GUIStyle(smallLeftStyle) { fontSize = 11, fontStyle = FontStyle.Bold, letterSpacing = 2f };
+        GUIStyle heading = new GUIStyle(titleStyle) { alignment = TextAnchor.MiddleLeft, fontSize = 34, fontStyle = FontStyle.Bold };
+        GUIStyle section = new GUIStyle(rowStyle) { fontSize = 12, normal = { textColor = new Color(1f, 0.25f, 0.31f) } };
+        GUIStyle itemName = new GUIStyle(rowStyle) { fontSize = 19, normal = { textColor = Color.white } };
+        GUIStyle detail = new GUIStyle(smallLeftStyle) { fontSize = 12, wordWrap = true, normal = { textColor = new Color(0.68f, 0.66f, 0.69f) } };
+        GUIStyle price = new GUIStyle(rightStyle) { fontSize = 17, normal = { textColor = Color.white } };
+        GUIStyle buttonStyle = new GUIStyle(GUI.skin.button)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 13,
+            fontStyle = FontStyle.Bold,
+            richText = true
+        };
+
+        GUI.Label(new Rect(panel.x + 38f, panel.y + 18f, 400f, 20f), "PROJECT OVERDRIVE  /  ARMORY", eyebrow);
+        GUI.Label(new Rect(panel.x + 36f, panel.y + 38f, 500f, 52f), "BUY PHASE", heading);
+
+        Rect creditPanel = new Rect(panel.x + panel.width - 290f, panel.y + 27f, 246f, 58f);
+        ShopFill(creditPanel, new Color(0.11f, 0.085f, 0.095f, 1f));
+        ShopFill(new Rect(creditPanel.x, creditPanel.y, 3f, creditPanel.height), new Color(1f, 0.2f, 0.27f, 1f));
+        GUI.Label(new Rect(creditPanel.x + 16f, creditPanel.y + 6f, 210f, 18f), "AVAILABLE CREDITS", eyebrow);
+        GUI.Label(new Rect(creditPanel.x + 14f, creditPanel.y + 23f, 214f, 30f), localCredits.ToString("N0") + " CR", price);
+
+        float leftX = panel.x + 38f;
+        float leftWidth = 650f;
+        float rightX = panel.x + 720f;
+        float rightWidth = 402f;
+        GUI.Label(new Rect(leftX, panel.y + 124f, leftWidth, 24f), "ABILITIES  /  TOP UP YOUR KIT", section);
+        GUI.Label(new Rect(rightX, panel.y + 124f, rightWidth, 24f), "PRIMARY WEAPON", section);
 
         for (int i = 0; i < HeroKit.AbilityCount; i++)
         {
             AbilityDefinition ability = HeroCatalog.GetAbility(localHeroId, i);
-            float rowY = panel.y + 68f + i * 48f;
-
+            float rowY = panel.y + 158f + i * 142f;
+            Rect card = new Rect(leftX, rowY, leftWidth, 126f);
             bool full = localCharges[i] >= ability.MaxCharges;
             bool affordable = localCredits >= ability.Cost;
+            string counter = ability.SelfManaged ? "PASSIVE" : localCharges[i] + " / " + ability.MaxCharges;
 
-            string counter = ability.SelfManaged ? "PASSIVE" : localCharges[i] + "/" + ability.MaxCharges;
-            GUI.Label(
-                new Rect(panel.x + 20f, rowY - 6f, 340f, 26f),
-                ability.DisplayName + "   (" + HeroKit.SlotKeys[i] + ")   " + counter,
-                rowStyle);
-            GUI.Label(
-                new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
-                "<color=#b0b0b0>" + ability.Description + "</color>",
-                smallLeftStyle);
+            ShopFill(card, new Color(0.075f, 0.065f, 0.075f, 1f));
+            ShopFill(new Rect(card.x, card.y, 3f, card.height), full ? new Color(0.28f, 0.27f, 0.29f) : new Color(1f, 0.2f, 0.27f));
+            GUI.Label(new Rect(card.x + 22f, card.y + 14f, 430f, 28f),
+                "[" + HeroKit.SlotKeys[i] + "]  " + ability.DisplayName.ToUpperInvariant(), itemName);
+            GUI.Label(new Rect(card.x + 22f, card.y + 48f, 430f, 52f), ability.Description, detail);
+            GUI.Label(new Rect(card.x + 440f, card.y + 14f, 184f, 24f), counter, price);
 
-            GUI.enabled = !full && affordable;
-            string buttonText = ability.SelfManaged ? "-" : full ? "FULL" : ability.Cost + " CR";
-            if (GUI.Button(new Rect(panel.x + panel.width - 140f, rowY, 120f, 34f), buttonText))
+            Rect buyRect = new Rect(card.x + 450f, card.y + 72f, 174f, 38f);
+            bool canBuy = !ability.SelfManaged && !full && affordable;
+            GUI.enabled = canBuy;
+            GUI.color = canBuy ? new Color(1f, 0.22f, 0.29f) : new Color(0.22f, 0.2f, 0.22f);
+            string buttonText = ability.SelfManaged ? "PASSIVE" : full ? "MAX CHARGES" : ability.Cost.ToString("N0") + " CR";
+            if (GUI.Button(buyRect, buttonText, buttonStyle))
                 BuyAbilityRpc(i);
+            GUI.color = previousColor;
             GUI.enabled = true;
         }
 
-        DrawWeaponRow(panel, panel.y + 68f + HeroKit.AbilityCount * 48f);
-
-        GUI.Label(
-            new Rect(panel.x + 10f, panel.y + height - 44f, panel.width - 20f, 36f),
-            "Click to buy. Abilities recharge every round.\nBuy while dead or during the buy phase.",
-            smallStyle);
-
-        if (GUI.Button(new Rect(panel.x + panel.width - 92f, panel.y + 8f, 80f, 26f), "CLOSE"))
-            GameMenus.Close();
-
-        GUI.depth = previousDepth;
-    }
-
-    private void DrawWeaponRow(Rect panel, float rowY)
-    {
+        // Weapon card uses the hero's actual weapon data; purchase rules are unchanged.
         HeroDefinition hero = HeroCatalog.Get(localHeroId);
-        string name = hero.Weapon.Name;
         bool free = MatchManager.Instance == null || MatchManager.Instance.Phase == MatchPhase.Waiting;
         bool owned = free || localHasWeapon;
-
-        GUI.Label(new Rect(panel.x + 20f, rowY - 6f, 340f, 26f), name, rowStyle);
-        GUI.Label(
-            new Rect(panel.x + 44f, rowY + 16f, 340f, 18f),
-            "<color=#b0b0b0>Main weapon. Lost if you are dead when the round ends.</color>",
-            smallLeftStyle);
-
+        Rect weaponCard = new Rect(rightX, panel.y + 158f, rightWidth, 410f);
+        ShopFill(weaponCard, new Color(0.075f, 0.065f, 0.075f, 1f));
+        ShopFill(new Rect(weaponCard.x, weaponCard.y, weaponCard.width, 3f), new Color(1f, 0.2f, 0.27f, 1f));
+        GUI.Label(new Rect(weaponCard.x + 24f, weaponCard.y + 24f, rightWidth - 48f, 24f), hero.Role.ToUpperInvariant() + " LOADOUT", eyebrow);
+        GUI.Label(new Rect(weaponCard.x + 24f, weaponCard.y + 64f, rightWidth - 48f, 54f), hero.Weapon.Name.ToUpperInvariant(), heading);
+        GUI.Label(new Rect(weaponCard.x + 24f, weaponCard.y + 132f, rightWidth - 48f, 78f),
+            "YOUR AGENT'S SIGNATURE WEAPON", detail);
+        ShopFill(new Rect(weaponCard.x + 24f, weaponCard.y + 224f, rightWidth - 48f, 1f), new Color(1f, 1f, 1f, 0.12f));
+        GUI.Label(new Rect(weaponCard.x + 24f, weaponCard.y + 244f, rightWidth - 48f, 54f),
+            free ? "Available during warm-up." : owned ? "Weapon secured for this round." : "Main weapon. Lost if you are dead when the round ends.",
+            detail);
+        Rect weaponButton = new Rect(weaponCard.x + 24f, weaponCard.y + 332f, rightWidth - 48f, 48f);
         GUI.enabled = !owned && localCredits >= WeaponCost;
-        string buttonText = free ? "FREE" : owned ? "OWNED" : WeaponCost + " CR";
-        if (GUI.Button(new Rect(panel.x + panel.width - 140f, rowY, 120f, 34f), buttonText))
+        bool weaponCanBuy = !owned && localCredits >= WeaponCost;
+        GUI.color = weaponCanBuy ? new Color(1f, 0.22f, 0.29f) : new Color(0.22f, 0.2f, 0.22f);
+        string weaponButtonText = free ? "FREE" : owned ? "OWNED" : "BUY  /  " + WeaponCost.ToString("N0") + " CR";
+        if (GUI.Button(weaponButton, weaponButtonText, buttonStyle))
             BuyWeaponRpc();
+        GUI.color = previousColor;
         GUI.enabled = true;
+
+        GUI.Label(new Rect(panel.x + 38f, panel.y + 628f, 720f, 34f),
+            "ABILITIES RECHARGE EACH ROUND  /  PURCHASES ARE SERVER VERIFIED",
+            eyebrow);
+        Rect closeRect = new Rect(panel.x + panel.width - 160f, panel.y + 622f, 122f, 42f);
+        GUI.color = new Color(0.18f, 0.16f, 0.18f, 1f);
+        if (GUI.Button(closeRect, "CLOSE  [B]", buttonStyle))
+            GameMenus.Close();
+        GUI.color = previousColor;
+
+        GUI.enabled = true;
+        GUI.matrix = previousMatrix;
+        GUI.depth = previousDepth;
+        GUI.color = previousColor;
     }
+
+    private static void ShopFill(Rect rect, Color color)
+    {
+        Color previous = GUI.color;
+        GUI.color = color;
+        GUI.DrawTexture(rect, Texture2D.whiteTexture);
+        GUI.color = previous;
+    }
+
 }
