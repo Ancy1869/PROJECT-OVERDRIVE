@@ -35,7 +35,7 @@ public enum MatchmakingState
 /// Requires: project linked to a Unity project (Project Settings > Services) and the
 /// Multiplayer Services package (added to Packages/manifest.json).
 /// </summary>
-public sealed class MatchmakingFlow : MonoBehaviour
+public sealed partial class MatchmakingFlow : MonoBehaviour
 {
     public const string LobbySceneName = "Lobby";
     public const string GameSceneName = "Skirmish";
@@ -658,73 +658,6 @@ public sealed class MatchmakingFlow : MonoBehaviour
 
         if (!InLobbyScene)
             DrawDebugPanel();
-    }
-
-    private void DrawLobby()
-    {
-        if (SettingsMenu.IsOpen)
-            return; // nothing behind the settings panel can be clicked by accident
-
-        float centerX = Screen.width * 0.5f;
-        float top = Screen.height * 0.22f;
-
-        GUI.Label(new Rect(0f, top, Screen.width, 60f), "PROJECT OVERDRIVE", titleStyle);
-
-        bool busy = state == MatchmakingState.Connecting
-            || state == MatchmakingState.Searching
-            || state == MatchmakingState.WaitingForPlayers
-            || state == MatchmakingState.StartingMatch;
-
-        GUI.Label(new Rect(centerX - 230f, top + 68f, 90f, 30f), "NAME", textStyle);
-        GUI.enabled = !busy;
-        PlayerName.Local = GUI.TextField(new Rect(centerX - 130f, top + 68f, 260f, 30f),
-            PlayerName.Local, PlayerName.MaxLength, nameStyle);
-        GUI.enabled = true;
-
-        Rect buttonRect = new Rect(centerX - 130f, top + 110f, 260f, 56f);
-
-        if (!busy)
-        {
-            if (GUI.Button(buttonRect, "FIND MATCH", buttonStyle))
-                StartSearch();
-        }
-        else if (state != MatchmakingState.StartingMatch)
-        {
-            if (GUI.Button(buttonRect, "CANCEL", buttonStyle))
-                CancelSearchOrLeave();
-        }
-
-        GUI.enabled = !busy;
-        for (int i = 0; i < GameMaps.Names.Length; i++)
-        {
-            bool picked = GameMaps.Selected == i;
-            Rect mapRect = new Rect(centerX - 289f + i * 194f, top + 180f, 188f, 36f);
-
-            if (GUI.Button(mapRect, picked ? "> " + GameMaps.Names[i] + " <" : GameMaps.Names[i]) && !picked)
-                GameMaps.Selected = i;
-        }
-
-        GUI.enabled = true;
-
-        string status = message;
-        if (state == MatchmakingState.WaitingForPlayers && session != null)
-        {
-            status = "Match found. Waiting for players  " + session.PlayerCount + " / " + PlayersPerMatch
-                + (session.IsHost ? "\nYou are the host." : string.Empty);
-        }
-
-        if (!string.IsNullOrEmpty(status))
-            GUI.Label(new Rect(centerX - 300f, top + 228f, 600f, 90f), status, textStyle);
-
-        // Not full yet: the host can start with whoever is there (at least two).
-        NetworkManager network = NetworkManager.Singleton;
-        if (state == MatchmakingState.WaitingForPlayers && network != null && network.IsListening && network.IsHost
-            && network.ConnectedClientsIds.Count >= 2
-            && GUI.Button(new Rect(centerX - 110f, top + 288f, 220f, 34f), "START NOW"))
-            BeginMatch();
-
-        if (GUI.Button(new Rect(centerX - 80f, top + 330f, 160f, 36f), "SETTINGS  [ESC]"))
-            SettingsMenu.Open();
     }
 
     private void DrawLeaveButton()
