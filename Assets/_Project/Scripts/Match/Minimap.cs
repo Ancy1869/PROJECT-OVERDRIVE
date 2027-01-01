@@ -136,7 +136,7 @@ public sealed class Minimap : MonoBehaviour
                 for (int step = 1; step <= 4; step++)
                     Dot(panel, scale, player.transform.position + player.transform.forward * (step * 2.5f / scale), 2f, Color.white);
             }
-            else if (player.Team == match.LocalTeam)
+            else if (player.Team == MatchManager.LocalTeam)
             {
                 Dot(panel, scale, player.transform.position, 7f, MatchManager.GetTeamColor(player.Team));
             }
