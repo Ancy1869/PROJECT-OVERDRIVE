@@ -764,10 +764,14 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
                 continue;
             }
 
+            // Breakable walls take the damage; no hole is left on them.
+            bool wallShot = hitWorld && MatchManager.Instance != null
+                && MatchManager.Instance.ServerShootWall(surface.collider, pelletDamage * damageMultiplier);
+
             // The chain lashes out as far as it got; it leaves no holes.
             if (weapon.Sound == WeaponSound.Chain)
                 ChainLashRpc(shotOrigin - Vector3.up * 0.35f, shotOrigin + direction * blockDistance);
-            else if (hitWorld)
+            else if (hitWorld && !wallShot)
             {
                 impactPoints.Add(surface.point);
                 impactNormals.Add(surface.normal);

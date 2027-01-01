@@ -100,6 +100,17 @@ Sockets reset every round. Everything is unlocked for now (`GadgetCatalog.IsUnlo
 
 Silenced shotgun (buy) and chains (6 m, no ammo). **Q** thorn trap (damage + slow, 12 s), **E** shackle (30 damage, rooted 1.5 s), **C** grapple hook, **X** execution (aimed enemy within 14 m who is rooted or at half health or less). Code: `ShackleAbilities.cs`, `PlayerAbilities.Shackle.cs`.
 
+## Maps and modes
+
+| Map | Mode | Size | Extras |
+|---|---|---|---|
+| SKIRMISH | 1v1 | small | - |
+| FOUNDRY | 3v3 | 96 x 66 | breakable walls, jump pads |
+| HARBOR | 3v3 | 100 x 70 | doors, breakable walls, ziplines, jump pads |
+| CITADEL | 6v6 | 160 x 110 | all of them, 8 sockets |
+
+The map picks the player count; the host can press **START NOW** with at least two players. **F** uses ziplines and door switches (Space lets go), shoot orange walls to break them, minimap top left. Layouts: `Match/MapLayouts.cs` (this replaces the older Foundry size above).
+
 ## End screen
 After the last round: victory / defeat, the match MVP and kills, deaths, damage, first bloods and best streak of both teams (20 s, then the next match).
 

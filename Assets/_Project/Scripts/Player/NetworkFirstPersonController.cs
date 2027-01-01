@@ -256,6 +256,9 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         lastGroundedTime = -100f;
     }
 
+    /// <summary>Owner only: stops a pull, e.g. letting go of a zipline.</summary>
+    public void CancelPull() => pullTimeLeft = 0f;
+
     /// <summary>
     /// Owner only (called through PlayerAbilities): drags the player to a point in a short time
     /// (Shadow Shuffle). Input and gravity are ignored meanwhile; walls stop the pull because the

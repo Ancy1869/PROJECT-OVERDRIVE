@@ -160,18 +160,21 @@ public sealed class MatchEndScreen : MonoBehaviour
 
         order.Sort((a, b) => rows[b].Score.CompareTo(rows[a].Score));
 
+        // Big teams get flatter rows so both tables fit.
+        float height = rows.Count > 8 ? 30f : 40f;
+
         foreach (int i in order)
         {
             ScoreBoard.Row row = rows[i];
             HeroDefinition hero = HeroCatalog.Get(row.Hero);
 
-            Fill(new Rect(x, y, width, 40f), new Color(1f, 1f, 1f, i == mvp ? 0.14f : 0.05f));
-            Fill(new Rect(x, y, 4f, 40f), hero.AccentColor);
-            Label(new Rect(x + 16f, y, 260f, 40f), ScoreBoard.NameOf(row.Id) + (i == mvp ? "   MVP" : string.Empty), 17,
+            Fill(new Rect(x, y, width, height), new Color(1f, 1f, 1f, i == mvp ? 0.14f : 0.05f));
+            Fill(new Rect(x, y, 4f, height), hero.AccentColor);
+            Label(new Rect(x + 16f, y, 260f, height), ScoreBoard.NameOf(row.Id) + (i == mvp ? "   MVP" : string.Empty), 17,
                 i == mvp ? Gold : Color.white, TextAnchor.MiddleLeft);
-            Columns(x, y + 7f, 17, Color.white, hero.Name, row.Kills.ToString(), row.Deaths.ToString(),
+            Columns(x, y + (height - 26f) * 0.5f, 17, Color.white, hero.Name, row.Kills.ToString(), row.Deaths.ToString(),
                 row.Damage.ToString(), row.FirstBloods.ToString(), row.BestStreak.ToString());
-            y += 46f;
+            y += height + 4f;
         }
 
         return y;
