@@ -698,7 +698,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
         for (int i = 0; i < GameMaps.Names.Length; i++)
         {
             bool picked = GameMaps.Selected == i;
-            Rect mapRect = new Rect(centerX - 386f + i * 194f, top + 180f, 188f, 36f);
+            Rect mapRect = new Rect(centerX - 289f + i * 194f, top + 180f, 188f, 36f);
 
             if (GUI.Button(mapRect, picked ? "> " + GameMaps.Names[i] + " <" : GameMaps.Names[i]) && !picked)
                 GameMaps.Selected = i;

@@ -10,15 +10,14 @@ public static class GameMaps
 {
     public const int Skirmish = 0;
     public const int Foundry = 1;
-    public const int Harbor = 2;
-    public const int Citadel = 3;
+    public const int Citadel = 2;
 
     public static readonly string[] Names =
     {
-        "SKIRMISH  1v1", "FOUNDRY  3v3", "HARBOR  3v3", "CITADEL  6v6"
+        "SKIRMISH  1v1", "FOUNDRY  3v3", "CITADEL  6v6"
     };
 
-    private static readonly int[] Players = { 2, 6, 6, 12 };
+    private static readonly int[] Players = { 2, 6, 12 };
 
     private const string PrefsKey = "overdrive.map";
     private static int selected = -1;
