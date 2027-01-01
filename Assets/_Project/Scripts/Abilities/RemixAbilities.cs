@@ -6,7 +6,7 @@ public sealed class BoomboxAbility : AbilityDefinition
     public const float Range = 18f;
 
     public override string DisplayName => "BOOMBOX";
-    public override string Description => "Thrown music box: speeds up mates, slows enemies (7 s)";
+    public override string Description => "Thrown music box: mates run faster, enemies slow down";
     public override int Cost => 200;
     public override int DefaultCharges => 1;
     public override int MaxCharges => 2;

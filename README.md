@@ -195,4 +195,4 @@ only the networking layer (`MatchmakingFlow`) changes for that, the match rules 
 ## Branch `visuals`
 Polished look on top of the prototype (`main`). Code in `Assets/_Project/Scripts/Visuals/`: sun, sky, fog, post processing, map surfaces and glowing team trims. Gameplay changes go to `main` and are merged into this branch.
 
-Lobby screen in this branch: `Lobby/MatchmakingFlow.Screen.cs` (mode cards, showcased agent, lobby slots). Optional art: `Resources/Heroes/<Name>/Splash`.
+Lobby screen in this branch: `Lobby/MatchmakingFlow.Screen.cs` (mode cards, showcased agent, lobby slots). Art and fonts (Archivo, JetBrains Mono, both SIL OFL, licence files next to them) are in `Assets/Resources/Lobby/`; the agent pictures are placeholders. Own art: `Resources/Heroes/<Name>/Splash`.

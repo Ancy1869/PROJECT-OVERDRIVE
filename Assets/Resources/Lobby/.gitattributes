@@ -1,0 +1,3 @@
+# Small lobby pictures and fonts: plain git files instead of LFS.
+*.png -filter -diff -merge -text
+*.ttf -filter -diff -merge -text
