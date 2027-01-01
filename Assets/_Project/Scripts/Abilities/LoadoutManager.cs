@@ -800,7 +800,7 @@ public sealed class LoadoutManager : NetworkBehaviour
         ShopFill(new Rect(panel.x, panel.y, panel.width, 4f), new Color(1f, 0.18f, 0.25f, 1f));
         ShopFill(new Rect(panel.x, panel.y + 104f, panel.width, 1f), new Color(1f, 1f, 1f, 0.12f));
 
-        GUIStyle eyebrow = new GUIStyle(smallLeftStyle) { fontSize = 11, fontStyle = FontStyle.Bold, letterSpacing = 2f };
+        GUIStyle eyebrow = new GUIStyle(smallLeftStyle) { fontSize = 11, fontStyle = FontStyle.Bold };
         GUIStyle heading = new GUIStyle(titleStyle) { alignment = TextAnchor.MiddleLeft, fontSize = 34, fontStyle = FontStyle.Bold };
         GUIStyle section = new GUIStyle(rowStyle) { fontSize = 12, normal = { textColor = new Color(1f, 0.25f, 0.31f) } };
         GUIStyle itemName = new GUIStyle(rowStyle) { fontSize = 19, normal = { textColor = Color.white } };
