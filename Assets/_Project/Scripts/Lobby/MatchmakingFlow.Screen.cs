@@ -69,6 +69,14 @@ public sealed partial class MatchmakingFlow
         HeroDefinition hero = HeroCatalog.Get(showcase);
 
         DrawBackdrop();
+
+        if (state == MatchmakingState.StartingMatch)
+        {
+            DrawLoadingScreen(hero);
+            GUI.enabled = true;
+            return;
+        }
+
         DrawShowcase(hero);
         DrawTopBar(busy, clickable);
         if (lobbyTab == 0)
@@ -81,8 +89,7 @@ public sealed partial class MatchmakingFlow
         }
         else
         {
-            DrawHeroGrid(clickable);
-            DrawHeroDetails(hero);
+            DrawAgentSelect(hero, clickable && !busy);
         }
 
         GUI.enabled = true;
@@ -174,7 +181,7 @@ public sealed partial class MatchmakingFlow
 
         // A running search stays visible on every tab.
         DrawTab(0, 320f, 64f, busy && lobbyTab != 0 ? "PLAY *" : "PLAY", clickable);
-        DrawTab(1, 420f, 90f, "HEROES", clickable);
+        DrawTab(1, 420f, 120f, "AGENT SELECT", clickable);
 
         if (Click(new Rect(536f, 34f, 120f, 36f), clickable, out bool hoverSettings))
             SettingsMenu.Open();
@@ -223,6 +230,95 @@ public sealed partial class MatchmakingFlow
     }
 
     // ------------------------------------------------------------------ heroes tab
+
+    /// <summary>Dedicated full-screen agent selection, styled to match the main lobby.</summary>
+    private void DrawAgentSelect(HeroDefinition hero, bool clickable)
+    {
+        Text(new Rect(40f, 126f, 600f, 54f), "CHOOSE YOUR AGENT", displayFont, 38, Color.white, TextAnchor.LowerLeft);
+        Spaced(42f, 188f, "SELECT YOUR OPERATOR", 11, 3f, Red);
+
+        // Roster rail.
+        for (int i = 0; i < HeroCatalog.Count; i++)
+        {
+            HeroDefinition item = HeroCatalog.Get(i);
+            Rect card = new Rect(40f, 224f + i * 82f, 250f, 72f);
+            bool picked = i == showcase;
+            if (Click(card, clickable, out bool hover) && !picked)
+                Showcase(i);
+
+            Fill(card, picked ? new Color(0.28f, 0.055f, 0.075f, 0.96f) : hover ? new Color(0.13f, 0.08f, 0.09f, 0.92f) : Panel);
+            DrawHead(i, new Rect(card.x + 5f, card.y + 3f, 66f, 66f), picked || hover ? 1f : 0.65f);
+            Text(new Rect(card.x + 82f, card.y + 12f, 156f, 24f), item.Name, displayFont, 17, Color.white, TextAnchor.MiddleLeft);
+            Text(new Rect(card.x + 82f, card.y + 38f, 156f, 18f), item.Role.ToUpperInvariant(), monoFont, 10, picked ? Red : Muted, TextAnchor.MiddleLeft);
+            Outline(card, picked ? Red : new Color(1f, 1f, 1f, hover ? 0.3f : 0.1f));
+            if (picked)
+                Fill(new Rect(card.x, card.y, 4f, card.height), Red);
+        }
+
+        // Hero splash in the centre.
+        Color accent = hero.AccentColor;
+        Draw(new Rect(300f, 185f, 710f, 650f), glowTexture, new Color(accent.r, accent.g, accent.b, 0.2f));
+        Texture2D splash = Resources.Load<Texture2D>("Heroes/" + hero.ResourceFolder + "/Splash");
+        Texture2D art = splash != null ? splash : agentArt[showcase];
+        if (art != null)
+            Draw(new Rect(300f, 150f, 700f, 760f), art, Color.white);
+        Text(new Rect(300f, 208f, 700f, 210f), hero.Name.ToUpperInvariant(), condensedFont, 150, new Color(1f, 1f, 1f, 0.055f), TextAnchor.MiddleCenter);
+        Draw(new Rect(290f, 640f, 730f, 260f), fadeTexture, new Color(0.04f, 0.025f, 0.04f, 0.94f));
+        Spaced(350f, 730f, "AGENT / " + hero.Role.ToUpperInvariant(), 11, 2f, accent);
+        Text(new Rect(348f, 748f, 520f, 60f), hero.Name.ToUpperInvariant(), condensedFont, 54, Color.white, TextAnchor.MiddleLeft);
+
+        // Details rail.
+        const float x = 1060f;
+        const float width = 500f;
+        Spaced(x, 142f, "COMBAT PROFILE", 11, 3f, Red);
+        Text(new Rect(x, 166f, width, 54f), hero.Description, textFont, 14, Soft, TextAnchor.UpperLeft);
+        DrawStat(236f, "HEALTH", hero.MaxHealth.ToString(), hero.MaxHealth / 180f);
+        DrawStat(272f, "SPEED", Mathf.RoundToInt(hero.SpeedMultiplier * 100f) + "%", hero.SpeedMultiplier / 1.2f);
+
+        Spaced(x, 318f, "LOADOUT", 11, 3f, Red);
+        DrawHeroWeapon(342f, "1", "PRIMARY", hero.Weapon);
+        DrawHeroWeapon(400f, "2", "SIDEARM", hero.HasSecondaryWeapon ? hero.SecondaryWeapon : HeroCatalog.Sidearm);
+        DrawAbilities(hero, 492f, 82f);
+
+        Rect lockButton = new Rect(1060f, 836f, 500f, 48f);
+        if (Click(lockButton, clickable, out bool hoverLock))
+        {
+            PlayerPrefs.SetInt("overdrive.showcase", showcase);
+            lobbyTab = 0;
+        }
+        Fill(lockButton, hoverLock ? Color.Lerp(Red, Color.white, 0.12f) : Red);
+        Text(lockButton, "CONFIRM AGENT", displayFont, 20, Color.white, TextAnchor.MiddleCenter);
+    }
+
+    /// <summary>Dedicated match transition screen. The bar is intentionally indeterminate.</summary>
+    private void DrawLoadingScreen(HeroDefinition hero)
+    {
+        DrawBackdrop();
+        Fill(new Rect(0f, 0f, ScreenWidth, ScreenHeight), new Color(0.015f, 0.012f, 0.02f, 0.45f));
+
+        Texture2D splash = Resources.Load<Texture2D>("Heroes/" + hero.ResourceFolder + "/Splash");
+        Texture2D art = splash != null ? splash : agentArt[showcase];
+        Draw(new Rect(720f, 70f, 760f, 830f), glowTexture,
+            new Color(hero.AccentColor.r, hero.AccentColor.g, hero.AccentColor.b, 0.2f));
+        if (art != null)
+            Draw(new Rect(700f, 80f, 780f, 820f), art, new Color(1f, 1f, 1f, 0.88f));
+
+        Fill(new Rect(40f, 40f, 42f, 42f), Red);
+        Text(new Rect(40f, 40f, 42f, 42f), "O", displayFont, 24, Color.white, TextAnchor.MiddleCenter);
+        Text(new Rect(96f, 38f, 300f, 22f), "PROJECT", displayFont, 16, Color.white, TextAnchor.MiddleLeft);
+        Text(new Rect(96f, 58f, 300f, 22f), "OVERDRIVE", displayFont, 16, Red, TextAnchor.MiddleLeft);
+
+        Spaced(64f, 610f, "DEPLOYMENT / " + GameMaps.Names[Mathf.Clamp(GameMaps.Selected, 0, GameMaps.Names.Length - 1)].ToUpperInvariant(), 11, 2f, Red);
+        Text(new Rect(60f, 638f, 690f, 76f), "PREPARING THE ARENA", condensedFont, 48, Color.white, TextAnchor.MiddleLeft);
+        Text(new Rect(64f, 718f, 560f, 28f), "AGENT  " + hero.Name.ToUpperInvariant() + "     //     " + (Ranked ? "RANKED" : "UNRANKED"), monoFont, 12, Soft, TextAnchor.MiddleLeft);
+
+        Rect track = new Rect(64f, 790f, 600f, 5f);
+        Fill(track, new Color(1f, 1f, 1f, 0.14f));
+        float segment = 150f;
+        float travel = Mathf.Repeat(Time.unscaledTime * 260f, track.width + segment) - segment;
+        Fill(new Rect(track.x + travel, track.y, segment, track.height), Red);
+        Spaced(64f, 820f, "CONNECTING OPERATORS  //  LOADING MATCH DATA", 9, 2f, Muted);
+    }
 
     private void DrawHeroGrid(bool clickable)
     {
