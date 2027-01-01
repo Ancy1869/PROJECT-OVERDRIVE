@@ -107,11 +107,11 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
 
     /// <summary>Owner side: current speed boost (1 = none).</summary>
     public float SpeedMultiplier => IsRooted ? 0f
-        : (Time.time < speedBoostUntil ? speedBoostMultiplier : 1f) * SlowFactor;
-    public float DamageMultiplier => Time.time < damageBoostUntil ? damageBoostMultiplier : 1f;
+        : (Time.time < speedBoostUntil ? speedBoostMultiplier : 1f) * SlowFactor * RemixSpeedFactor;
+    public float DamageMultiplier => (Time.time < damageBoostUntil ? damageBoostMultiplier : 1f) * RemixDamageFactor;
 
     /// <summary>Shots per second factor (server and owner), 1 = normal. Used by the weapon.</summary>
-    public float FireRateMultiplier => Time.time < fireRateUntil ? fireRateMultiplier : 1f;
+    public float FireRateMultiplier => (Time.time < fireRateUntil ? fireRateMultiplier : 1f) * RemixRateFactor;
 
     /// <summary>Server side: factor applied to damage this player receives (1 = normal).</summary>
     public float DamageTakenMultiplier => Time.time < damageTakenUntil ? damageTakenMultiplier : 1f;
@@ -204,6 +204,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
         }
 
         localDrops.Clear();
+        RemixCleanup();
     }
 
     /// <summary>Server only: the player object of a client (null if it has none right now).</summary>
@@ -235,6 +236,8 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
             ServerUpdateSoulCards();
             ServerUpdateShuffle();
         }
+
+        RemixUpdate();
 
         if (!IsOwner || Keyboard.current == null)
             return;
@@ -320,6 +323,13 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
             return;
 
         ServerStoreAim(originValue, directionValue);
+
+        if (ability.ServerReactivate(this))
+        {
+            nextServerUseTime = Time.time + 0.2f;
+            AbilityUsedRpc(slot);
+            return;
+        }
 
         // Nothing to do (no target, no room): the player keeps the charge.
         if (!ability.ServerCanActivate(this))
@@ -1480,6 +1490,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
         DrawSoulDropPrompts();
         DrawSoulCard();
         DrawArenaBanner();
+        DrawRemixHud();
     }
 
     private void DrawSonarMarkers()

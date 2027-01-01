@@ -40,6 +40,12 @@ public abstract class AbilityDefinition
 
     public abstract void ServerActivate(PlayerAbilities user);
 
+    /// <summary>
+    /// Server only, before anything else: a second press of an ability that is still running.
+    /// Return true when it was handled (no charge is spent).
+    /// </summary>
+    public virtual bool ServerReactivate(PlayerAbilities user) => false;
+
     /// <summary>Owner side: the key of a SelfManaged ability was pressed.</summary>
     public virtual void OwnerPressed(PlayerAbilities user)
     {
