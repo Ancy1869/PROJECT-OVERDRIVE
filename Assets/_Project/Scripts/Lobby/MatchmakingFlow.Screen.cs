@@ -35,9 +35,18 @@ public sealed partial class MatchmakingFlow
     private Texture2D fadeTexture;
     private GUIStyle lobbyField;
     private int showcase = -1;
+    private int lobbyTab; // 0 = play, 1 = heroes
     private float showcaseSince;
 
     private float uiScale = 1f;
+
+    private static readonly Color Gold = new Color(1f, 0.78f, 0.28f);
+
+    private static bool Ranked
+    {
+        get => PlayerPrefs.GetInt("overdrive.ranked", 0) == 1;
+        set => PlayerPrefs.SetInt("overdrive.ranked", value ? 1 : 0);
+    }
     private Vector2 uiOffset;
 
     private void DrawLobby()
@@ -62,11 +71,19 @@ public sealed partial class MatchmakingFlow
         DrawBackdrop();
         DrawShowcase(hero);
         DrawTopBar(busy, clickable);
-        DrawModes(busy, clickable);
-        DrawAbilities(hero);
-        DrawSquad();
-        DrawPlay(busy, clickable);
-        DrawAgentStrip(clickable);
+        if (lobbyTab == 0)
+        {
+            DrawModes(busy, clickable);
+            DrawAbilities(hero, 156f, 86f);
+            DrawSquad();
+            DrawPlay(busy, clickable);
+            DrawAgentStrip(clickable);
+        }
+        else
+        {
+            DrawHeroGrid(clickable);
+            DrawHeroDetails(hero);
+        }
 
         GUI.enabled = true;
     }
@@ -133,24 +150,13 @@ public sealed partial class MatchmakingFlow
             Rect tile = new Rect(x + i * (size + gap), 826f, size, size);
             bool picked = i == showcase;
             if (Click(tile, clickable, out bool hover) && !picked)
-            {
-                showcase = i;
-                showcaseSince = Time.unscaledTime;
-                PlayerPrefs.SetInt("overdrive.showcase", showcase);
-            }
+                Showcase(i);
 
             if (hover && !picked)
                 tile.y -= 3f;
 
             Fill(tile, new Color(0.04f, 0.03f, 0.04f, 0.9f));
-            if (agentArt[i] != null)
-            {
-                // Head and shoulders of the big picture.
-                Color previous = GUI.color;
-                GUI.color = new Color(1f, 1f, 1f, picked || hover ? 1f : 0.55f);
-                GUI.DrawTextureWithTexCoords(Map(tile), agentArt[i], new Rect(0.27f, 0.54f, 0.46f, 0.368f));
-                GUI.color = previous;
-            }
+            DrawHead(i, tile, picked || hover ? 1f : 0.55f);
 
             Outline(tile, picked ? Red : Line);
             if (picked)
@@ -166,12 +172,13 @@ public sealed partial class MatchmakingFlow
         Text(new Rect(96f, 31f, 300f, 24f), "PROJECT", displayFont, 17, Color.white, TextAnchor.MiddleLeft);
         Text(new Rect(96f, 51f, 300f, 22f), "OVERDRIVE", displayFont, 17, Red, TextAnchor.MiddleLeft);
 
-        Spaced(330f, 45f, "PLAY", 13, 3f, Color.white);
-        Fill(new Rect(330f, 70f, 40f, 2f), Red);
+        // A running search stays visible on every tab.
+        DrawTab(0, 320f, 64f, busy && lobbyTab != 0 ? "PLAY *" : "PLAY", clickable);
+        DrawTab(1, 420f, 90f, "HEROES", clickable);
 
-        if (Click(new Rect(412f, 34f, 120f, 36f), clickable, out bool hoverSettings))
+        if (Click(new Rect(536f, 34f, 120f, 36f), clickable, out bool hoverSettings))
             SettingsMenu.Open();
-        Spaced(422f, 45f, "SETTINGS", 13, 3f, hoverSettings ? Color.white : Muted);
+        Spaced(546f, 45f, "SETTINGS", 13, 3f, hoverSettings ? Color.white : Muted);
 
         Spaced(1250f, 45f, "NAME", 12, 3f, Red);
         Rect field = new Rect(1314f, 35f, 246f, 36f);
@@ -186,10 +193,133 @@ public sealed partial class MatchmakingFlow
         Fill(new Rect(40f, 104f, 1520f, 1f), Line);
     }
 
+    private void DrawTab(int tab, float x, float width, string label, bool clickable)
+    {
+        bool active = lobbyTab == tab;
+        if (Click(new Rect(x, 34f, width + 20f, 36f), clickable, out bool hover))
+            lobbyTab = tab;
+
+        Spaced(x + 10f, 45f, label, 13, 3f, active || hover ? Color.white : Muted);
+        if (active)
+            Fill(new Rect(x + 10f, 70f, width - 20f, 2f), Red);
+    }
+
+    /// <summary>Unranked / ranked switch above the mode cards.</summary>
+    private void DrawRankedToggle(bool usable)
+    {
+        bool ranked = Ranked;
+        for (int i = 0; i < 2; i++)
+        {
+            bool on = ranked == (i == 1);
+            Rect part = new Rect(210f + i * 110f, 460f, 110f, 28f);
+            if (Click(part, usable, out bool hover) && !on)
+                Ranked = i == 1;
+
+            Color accent = i == 1 ? Gold : Red;
+            Fill(part, on ? accent : hover ? new Color(1f, 1f, 1f, 0.12f) : Panel);
+            Outline(part, on ? accent : Line);
+            Text(part, i == 1 ? "RANKED" : "UNRANKED", displayFont, 11, on ? (i == 1 ? Ink : Color.white) : Soft, TextAnchor.MiddleCenter);
+        }
+    }
+
+    // ------------------------------------------------------------------ heroes tab
+
+    private void DrawHeroGrid(bool clickable)
+    {
+        Text(new Rect(38f, 126f, 420f, 56f), "HEROES", displayFont, 40, Color.white, TextAnchor.LowerLeft);
+        Spaced(42f, 190f, "0" + HeroCatalog.Count + " AGENTS", 12, 3f, Red);
+
+        for (int i = 0; i < HeroCatalog.Count; i++)
+        {
+            HeroDefinition hero = HeroCatalog.Get(i);
+            Rect card = new Rect(40f + (i % 2) * 200f, 218f + (i / 2) * 162f, 190f, 152f);
+            bool picked = i == showcase;
+            if (Click(card, clickable, out bool hover) && !picked)
+                Showcase(i);
+
+            if (hover && !picked)
+                card.y -= 4f;
+
+            Color accent = hero.AccentColor;
+            Fill(card, Panel);
+            Draw(new Rect(card.x + 15f, card.y - 10f, 160f, 160f), glowTexture, new Color(accent.r, accent.g, accent.b, picked ? 0.4f : 0.18f));
+            DrawHead(i, new Rect(card.x + 30f, card.y + 6f, 130f, 112f), picked || hover ? 1f : 0.7f);
+
+            Rect plate = new Rect(card.x, card.yMax - 34f, card.width, 34f);
+            Fill(plate, picked ? Red : new Color(0f, 0f, 0f, 0.65f));
+            Text(new Rect(plate.x + 10f, plate.y, plate.width - 20f, plate.height), hero.Name, displayFont, 13, Color.white, TextAnchor.MiddleLeft);
+            Outline(card, picked ? Red : new Color(1f, 1f, 1f, hover ? 0.35f : 0.1f));
+        }
+    }
+
+    private void DrawHeroDetails(HeroDefinition hero)
+    {
+        const float x = 1170f;
+        const float width = 390f;
+
+        Spaced(x, 130f, hero.Role, 12, 3f, hero.AccentColor);
+        Text(new Rect(x, 152f, width, 52f), hero.Description, textFont, 15, Soft, TextAnchor.UpperLeft);
+
+        DrawStat(216f, "HEALTH", hero.MaxHealth.ToString(), hero.MaxHealth / 180f);
+        DrawStat(248f, "SPEED", Mathf.RoundToInt(hero.SpeedMultiplier * 100f) + "%", hero.SpeedMultiplier / 1.2f);
+
+        Spaced(x, 292f, "WEAPONS", 12, 3f, Red);
+        DrawHeroWeapon(316f, "1", "BUY", hero.Weapon);
+        DrawHeroWeapon(374f, "2", "FREE", hero.HasSecondaryWeapon ? hero.SecondaryWeapon : HeroCatalog.Sidearm);
+
+        DrawAbilities(hero, 478f, 90f);
+    }
+
+    private void DrawStat(float y, string label, string value, float fill)
+    {
+        Spaced(1170f, y + 4f, label, 11, 2f, Muted);
+        Rect bar = new Rect(1260f, y + 7f, 236f, 6f);
+        Fill(bar, new Color(1f, 1f, 1f, 0.1f));
+        Fill(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(fill), bar.height), Red);
+        Text(new Rect(1500f, y, 60f, 20f), value, monoFont, 13, Color.white, TextAnchor.MiddleRight);
+    }
+
+    private void DrawHeroWeapon(float y, string key, string tag, WeaponStats weapon)
+    {
+        Rect card = new Rect(1170f, y, 390f, 50f);
+        Fill(card, Panel);
+        Outline(card, Line);
+        Text(new Rect(card.x + 12f, card.y, 24f, card.height), key, monoFont, 16, Red, TextAnchor.MiddleLeft);
+        Text(new Rect(card.x + 42f, card.y + 6f, 250f, 20f), weapon.Name, displayFont, 13, Color.white, TextAnchor.MiddleLeft);
+        string damage = weapon.Damage + (weapon.Pellets > 1 ? " x " + weapon.Pellets : string.Empty) + " damage";
+        Text(new Rect(card.x + 42f, card.y + 28f, 300f, 16f), damage, textFont, 12, Soft, TextAnchor.MiddleLeft);
+        Text(new Rect(card.xMax - 70f, card.y, 58f, card.height), tag, monoFont, 11, Muted, TextAnchor.MiddleRight);
+    }
+
+    private void Showcase(int hero)
+    {
+        showcase = hero;
+        showcaseSince = Time.unscaledTime;
+        PlayerPrefs.SetInt("overdrive.showcase", hero);
+    }
+
+    /// <summary>Head and shoulders cut out of an agent's big picture.</summary>
+    private void DrawHead(int hero, Rect rect, float alpha)
+    {
+        if (agentArt[hero] == null)
+            return;
+
+        // As wide a cut as the target needs, so nothing is stretched.
+        const float height = 0.368f;
+        float width = height * 1.25f * rect.width / rect.height;
+        Color previous = GUI.color;
+        GUI.color = new Color(1f, 1f, 1f, alpha);
+        GUI.DrawTextureWithTexCoords(Map(rect), agentArt[hero], new Rect(0.5f - width * 0.5f, 0.54f, width, height));
+        GUI.color = previous;
+    }
+
+    // ------------------------------------------------------------------ play tab
+
     private void DrawModes(bool busy, bool clickable)
     {
         Text(new Rect(38f, 400f, 460f, 60f), "MULTIPLAYER", displayFont, 40, Color.white, TextAnchor.LowerLeft);
         Spaced(42f, 468f, "0" + ModeNames.Length + " MODES", 12, 3f, Red);
+        DrawRankedToggle(clickable && !busy);
 
         for (int i = 0; i < GameMaps.Names.Length && i < ModeNames.Length; i++)
         {
@@ -221,17 +351,17 @@ public sealed partial class MatchmakingFlow
         }
     }
 
-    private void DrawAbilities(HeroDefinition hero)
+    private void DrawAbilities(HeroDefinition hero, float top, float step)
     {
         const float x = 1170f;
         const float width = 390f;
 
-        Spaced(x, 130f, "ABILITIES", 12, 3f, Red);
+        Spaced(x, top - 26f, "ABILITIES", 12, 3f, Red);
         for (int slot = 0; slot <= HeroKit.UltimateSlot; slot++)
         {
             AbilityDefinition ability = hero.GetSlot(slot);
             bool ultimate = slot == HeroKit.UltimateSlot;
-            Rect card = new Rect(x, 156f + slot * 86f, width, 78f);
+            Rect card = new Rect(x, top + slot * step, width, 78f);
             Fill(card, Panel);
             Outline(card, Line);
 
@@ -280,9 +410,10 @@ public sealed partial class MatchmakingFlow
         const float x = 1170f;
         const float width = 390f;
         int map = Mathf.Clamp(GameMaps.Selected, 0, ModeNames.Length - 1);
+        bool ranked = Ranked;
         string playlist = ModeSizes[map].ToUpperInvariant() + " / " + ModeNames[map];
 
-        Text(new Rect(x, 690f, width, 16f), "PLAYLIST", monoFont, 11, Muted, TextAnchor.MiddleRight);
+        Text(new Rect(x, 690f, width, 16f), ranked ? "RANKED PLAYLIST" : "UNRANKED PLAYLIST", monoFont, 11, ranked ? Gold : Muted, TextAnchor.MiddleRight);
         Text(new Rect(x - 40f, 708f, width + 40f, 36f), playlist, condensedFont, 32, Color.white, TextAnchor.MiddleRight);
 
         string status = message;
@@ -293,7 +424,8 @@ public sealed partial class MatchmakingFlow
 
         // Not full yet: the host can start with whoever is there (at least two).
         NetworkManager network = NetworkManager.Singleton;
-        bool canStart = state == MatchmakingState.WaitingForPlayers && network != null && network.IsListening
+        // Ranked always waits for a full lobby.
+        bool canStart = !ranked && state == MatchmakingState.WaitingForPlayers && network != null && network.IsListening
             && network.IsHost && network.ConnectedClientsIds.Count >= 2;
 
         Rect button = new Rect(x, 754f, canStart ? width - 142f : width, 90f);
@@ -320,7 +452,7 @@ public sealed partial class MatchmakingFlow
         if (sweep < 1f)
             Fill(new Rect(button.x + sweep * (button.width - 46f), button.y, 46f, button.height), new Color(1f, 1f, 1f, 0.09f));
 
-        string small = state == MatchmakingState.Idle || state == MatchmakingState.Error ? "QUICK PLAY / " + ModeSizes[map].ToUpperInvariant()
+        string small = state == MatchmakingState.Idle || state == MatchmakingState.Error ? (ranked ? "RANKED / " : "QUICK PLAY / ") + ModeSizes[map].ToUpperInvariant()
             : state == MatchmakingState.StartingMatch ? "STARTING" : "SEARCHING" + new string('.', 1 + (int)(Time.unscaledTime * 2f) % 3);
         string big = state == MatchmakingState.StartingMatch ? "LOADING" : busy ? "CANCEL" : "FIND MATCH";
         Spaced(button.x + 24f, button.y + 18f, small, 11, 2f, new Color(1f, 1f, 1f, 0.85f));

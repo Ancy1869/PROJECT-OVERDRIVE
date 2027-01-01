@@ -151,7 +151,8 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
             message = "Searching for a match...";
 
             // Only players who picked the same map are matched.
-            string map = GameMaps.Selected.ToString();
+            // Ranked is its own queue: ranked players never meet unranked ones.
+            string map = GameMaps.Selected + (Ranked ? "r" : string.Empty);
 
             QuickJoinOptions quickJoinOptions = new QuickJoinOptions
             {
