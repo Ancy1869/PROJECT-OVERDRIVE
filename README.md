@@ -183,3 +183,11 @@ One-time setup: link the project to a Unity project (`Project Settings > Service
 The `Skirmish` scene can still be started directly with its own Host / Client buttons for development.
 Known limits of this stage: the host has a latency advantage and can cheat, and there is no host migration. Early Access replaces the host with a dedicated server;
 only the networking layer (`MatchmakingFlow`) changes for that, the match rules stay.
+
+## Agent REMIX (DJ, placeholder name)
+
+- Weapon 1: EXO BLADE (sword, bought like every main weapon, free while waiting). Weapon 2: BEAT PISTOL, every 4th shot hits twice as hard.
+- Q BOOMBOX: thrown music box, mates run faster, enemies are slowed.
+- E REFRAIN: drop a beacon, press E again within 8 s to snap back.
+- C MIX CONSOLE: stand next to it and press F, buy upgrades with credits; they last the whole match.
+- X DARK DROP: 10 s pitch black and much faster.

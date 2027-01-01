@@ -67,6 +67,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private readonly NetworkVariable<bool> heroWeaponUnlocked = new NetworkVariable<bool>(false);
 
     private float nextServerShotTime;
+
+    // Shots of the beat pistol: every 4th one is "the drop" and hits twice as hard.
+    private readonly NetworkVariable<int> beatCount = new NetworkVariable<int>(0);
     private bool serverAmmoReady;
     private float serverReloadEndsAt;
 
@@ -561,7 +564,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         nextLocalShotTime = Time.time + interval;
         lastLocalShotTime = Time.time;
-        if (weapon.Sound != WeaponSound.Chain)
+        if (!IsMelee(weapon.Sound))
             predictedMagazine[slot] = altFire ? 0 : predictedMagazine[slot] - 1;
 
         // The shooter hears the shot immediately, without waiting for the server.
@@ -649,6 +652,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     /// <summary>Tells the hero model (if any) to play the fire / reload animation.</summary>
     private void NotifyModel(bool fire)
     {
+        if (fire && TryGetComponent(out PlayerAbilities swinger))
+            swinger.NotifySwing();
+
         HeroModelBinder binder = GetComponent<HeroModelBinder>();
         if (binder == null)
             return;
@@ -712,7 +718,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         // Throwing cards stay accurate; bullet weapons open up while running or jumping.
         float spread = throwAll ? (pellets > 1 ? weapon.AltSpreadDegrees : 0f) : ServerSpreadFor(weapon);
 
-        if (weapon.Sound != WeaponSound.Chain)
+        if (!IsMelee(weapon.Sound))
             mag.Value = throwAll ? 0 : mag.Value - 1;
         shotDirection.Normalize();
 
@@ -725,6 +731,18 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         float damageMultiplier = shooterHealth != null ? CaptureZone.GetDamageMultiplier(shooterHealth.Team) : 1f;
         if (shooterAbilities != null)
             damageMultiplier *= shooterAbilities.DamageMultiplier;
+
+        if (weapon.Sound == WeaponSound.Beat)
+        {
+            beatCount.Value++;
+            if (beatCount.Value % 4 == 0)
+                damageMultiplier *= 2f;
+        }
+
+        // A sword swing is a flat fan of short rays; every enemy in it is hit once.
+        bool sword = weapon.Sound == WeaponSound.Sword;
+        if (sword)
+            pellets = SwingAngles.Length;
 
         // Every pellet is its own ray; damage is summed up per target and applied once.
         List<NetworkPlayerHealth> targets = new List<NetworkPlayerHealth>();
@@ -741,23 +759,28 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
         for (int pellet = 0; pellet < pellets; pellet++)
         {
-            Vector3 direction = pellets > 1 || spread > 0f
-                ? ApplySpread(shotDirection, spread)
-                : shotDirection;
+            Vector3 direction = sword
+                ? Quaternion.AngleAxis(SwingAngles[pellet], Vector3.up) * shotDirection
+                : pellets > 1 || spread > 0f
+                    ? ApplySpread(shotDirection, spread)
+                    : shotDirection;
+
+            // Only the middle of a swing hits objects, otherwise they would take the damage 5 times.
+            bool hitsObjects = !sword || pellet == 0;
 
             NetworkPlayerHealth hit = RaycastTarget(shotOrigin, direction, weapon.Range, shooterHealth,
                 out float blockDistance, out bool hitWorld, out RaycastHit surface);
 
             // Dead Man's Hand cards can be shot down. A card in front of the first wall / player
             // takes the pellet.
-            if (DeadMansHandServer.TryShootCard(shotOrigin, direction, blockDistance, shooterTeam))
+            if (hitsObjects && DeadMansHandServer.TryShootCard(shotOrigin, direction, blockDistance, shooterTeam))
             {
                 cardShot = true;
                 continue;
             }
 
             // Build sockets can be shot: that takes them over or destroys the enemy gadget.
-            if (MatchManager.Instance != null && MatchManager.Instance.ServerShootSocket(
+            if (hitsObjects && MatchManager.Instance != null && MatchManager.Instance.ServerShootSocket(
                 shotOrigin, direction, blockDistance, shooterTeam, pelletDamage * damageMultiplier))
             {
                 cardShot = true; // also confirms the hit to the shooter
@@ -765,13 +788,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             }
 
             // Breakable walls take the damage; no hole is left on them.
-            bool wallShot = hitWorld && MatchManager.Instance != null
+            bool wallShot = hitsObjects && hitWorld && MatchManager.Instance != null
                 && MatchManager.Instance.ServerShootWall(surface.collider, pelletDamage * damageMultiplier);
 
             // The chain lashes out as far as it got; it leaves no holes.
             if (weapon.Sound == WeaponSound.Chain)
                 ChainLashRpc(shotOrigin - Vector3.up * 0.35f, shotOrigin + direction * blockDistance);
-            else if (hitWorld && !wallShot)
+            else if (hitWorld && !wallShot && !sword)
             {
                 impactPoints.Add(surface.point);
                 impactNormals.Add(surface.normal);
@@ -780,8 +803,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             if (hit == null)
                 continue;
 
+            if (sword && targets.Contains(hit))
+                continue;
+
             // The top of the capsule is the head.
-            bool head = surface.point.y - hit.transform.position.y > HeadStartsAbovePivot;
+            bool head = !sword && surface.point.y - hit.transform.position.y > HeadStartsAbovePivot;
             float headFactor = head ? HeadshotMultiplier : 1f;
             anyHeadshot |= head;
 
@@ -898,6 +924,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         return targetHealth;
     }
 
+    private static readonly float[] SwingAngles = { 0f, -18f, 18f, -36f, 36f };
+
+    /// <summary>Melee weapons use no ammo.</summary>
+    private static bool IsMelee(WeaponSound sound) => sound == WeaponSound.Chain || sound == WeaponSound.Sword;
+
     private static Vector3 ApplySpread(Vector3 direction, float spreadDegrees)
     {
         if (spreadDegrees <= 0f)
@@ -986,7 +1017,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         string color = magazineNow <= 0 ? "#ff3030" : low ? "#ffb020" : "#ffffff";
 
         Rect area = new Rect(Screen.width - 330f, Screen.height - 130f, 310f, 60f);
-        if (GetWeapon(slot).Sound != WeaponSound.Chain)
+        if (!IsMelee(GetWeapon(slot).Sound))
             GUI.Label(area, "<color=" + color + ">" + magazineNow + "</color>  <size=22>/ " + reserveNow + "</size>", ammoStyle);
 
         string line;
@@ -1012,6 +1043,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             GUI.Label(new Rect(Screen.width - 330f, Screen.height - 72f, 310f, 26f), line, ammoSmallStyle);
 
         DrawWeaponList(slot, weapon);
+
+        if (weapon.Sound == WeaponSound.Beat)
+        {
+            int step = beatCount.Value % 4;
+            string beats = step == 3 ? "<color=#1ae6cc>DROP READY  x2</color>" : "BEAT " + new string('|', step + 1);
+            GUI.Label(new Rect(Screen.width - 430f, Screen.height - 180f, 410f, 22f), beats, weaponNameStyle);
+        }
     }
 
     /// <summary>

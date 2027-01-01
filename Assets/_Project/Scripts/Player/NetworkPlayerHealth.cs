@@ -72,6 +72,16 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         currentHealth.Value = hero.MaxHealth;
     }
 
+    /// <summary>Server only: a bought upgrade raises the maximum (and fills the new part).</summary>
+    public void ServerAddMaxHealth(int amount)
+    {
+        if (!IsServer || amount <= 0 || !HeroApplied || currentHealth.Value <= 0)
+            return;
+
+        heroMaxHealth.Value += amount;
+        currentHealth.Value += amount;
+    }
+
     public override void OnNetworkSpawn()
     {
         deathSequenceStarted = false;

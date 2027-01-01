@@ -35,7 +35,8 @@ public enum GameMenu
 {
     None,
     Buy,
-    Build
+    Build,
+    Console
 }
 
 /// <summary>

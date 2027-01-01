@@ -16,7 +16,7 @@ public sealed class WeaponAudio : MonoBehaviour
     private static WeaponAudio instance;
 
     private AudioSource localSource;
-    private readonly AudioClip[] clips = new AudioClip[8];
+    private readonly AudioClip[] clips = new AudioClip[10];
     private AudioClip dryClip;
     private AudioClip reloadClip;
 
@@ -102,6 +102,8 @@ public sealed class WeaponAudio : MonoBehaviour
         clips[(int)WeaponSound.Card] = Resources.Load<AudioClip>("Feedback/Shot_Card") ?? SynthCard(rate);
         clips[(int)WeaponSound.Silenced] = Resources.Load<AudioClip>("Feedback/Shot_Silenced") ?? SynthSilenced(rate);
         clips[(int)WeaponSound.Chain] = Resources.Load<AudioClip>("Feedback/Shot_Chain") ?? SynthChain(rate);
+        clips[(int)WeaponSound.Sword] = Resources.Load<AudioClip>("Feedback/Shot_Sword") ?? SynthSword(rate);
+        clips[(int)WeaponSound.Beat] = Resources.Load<AudioClip>("Feedback/Shot_Beat") ?? SynthBeat(rate);
         dryClip = Resources.Load<AudioClip>("Feedback/Weapon_Dry") ?? SynthDry(rate);
         reloadClip = Resources.Load<AudioClip>("Feedback/Weapon_Reload") ?? SynthReload(rate);
     }
@@ -235,6 +237,30 @@ public sealed class WeaponAudio : MonoBehaviour
             float local = t % 0.045f;
             return (Mathf.Sin(2f * Mathf.PI * 2300f * local) + Mathf.Sin(2f * Mathf.PI * 3700f * local))
                 * Mathf.Exp(-local * 130f) * Mathf.Exp(-t * 7f) * 0.35f;
+        });
+    }
+
+    // Sword: a soft swoosh that swells and dies away.
+    private static AudioClip SynthSword(int rate)
+    {
+        System.Random rng = new System.Random(19);
+        float lowPassed = 0f;
+        return Synth("ShotSword", 0.25f, rate, t =>
+        {
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            lowPassed += (noise - lowPassed) * Mathf.Clamp01(0.05f + t * 2f);
+            return lowPassed * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.25f)) * 0.9f;
+        });
+    }
+
+    // Beat pistol: a kick drum with a short electronic blip.
+    private static AudioClip SynthBeat(int rate)
+    {
+        return Synth("ShotBeat", 0.18f, rate, t =>
+        {
+            float kick = Mathf.Sin(2f * Mathf.PI * (150f * t - 350f * t * t)) * Mathf.Exp(-t * 20f);
+            float blip = Mathf.Sin(2f * Mathf.PI * 880f * t) * Mathf.Exp(-t * 60f);
+            return kick * 0.9f + blip * 0.35f;
         });
     }
 

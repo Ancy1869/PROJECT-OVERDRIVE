@@ -10,7 +10,9 @@ public enum WeaponSound
     Sniper = 4,
     Card = 5,
     Silenced = 6,
-    Chain = 7
+    Chain = 7,
+    Sword = 8,
+    Beat = 9
 }
 
 /// <summary>Optional second fire mode on the right mouse button.</summary>
@@ -252,7 +254,18 @@ public static class HeroCatalog
             new WeaponStats("HUSH SHOTGUN", 11, 1.2f, 28f, false, WeaponSound.Silenced, 5, 20, 2.4f, 8, 4.5f),
             new AbilityDefinition[] { new ThornTrapAbility(), new ShackleShotAbility(), new GrappleAbility() },
             new ExecutionUltimate(),
-            new WeaponStats("CHAINS", 40, 1.4f, 6f, false, WeaponSound.Chain, 1, 0, 0.1f))
+            new WeaponStats("CHAINS", 40, 1.4f, 6f, false, WeaponSound.Chain, 1, 0, 0.1f)),
+
+        new HeroDefinition(
+            "REMIX", "DUELIST",
+            "Sword-swinging DJ. Bends the tempo of the fight and drops into the dark.",
+            new Color(0.1f, 0.9f, 0.8f),
+            100, 1.08f,
+            new WeaponStats("EXO BLADE", 60, 1.7f, 3.2f, true, WeaponSound.Sword, 1, 0, 0.1f),
+            new AbilityDefinition[] { new BoomboxAbility(), new RefrainAbility(), new MixConsoleAbility() },
+            new DarkDropUltimate(),
+            new WeaponStats("BEAT PISTOL", 17, 3.6f, 45f, false, WeaponSound.Beat, 12, 36, 1.5f,
+                1, 0.2f, WeaponAltFire.None, 0, 0f, 1.2f, 2.5f))
     };
 
     public static int Count => heroes.Length;

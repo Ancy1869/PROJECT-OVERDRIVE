@@ -19,6 +19,7 @@ public sealed class PlayerLoadout
     public int streak;          // kills since the last death
     public int bestStreak;
     public readonly int[] charges = new int[HeroKit.AbilityCount];
+    public readonly int[] upgrades = new int[PlayerAbilities.UpgradeCount]; // mixing console
 }
 
 /// <summary>
@@ -66,6 +67,8 @@ public sealed class LoadoutManager : NetworkBehaviour
     private readonly int[] localCharges = new int[HeroKit.AbilityCount];
     private bool wasDead;
     private bool localHasWeapon;
+
+    public int LocalCredits => localCredits;
 
     private GUIStyle smallStyle;
     private GUIStyle rightStyle;
@@ -197,6 +200,7 @@ public sealed class LoadoutManager : NetworkBehaviour
             loadout.firstBloods = 0;
             loadout.streak = 0;
             loadout.bestStreak = 0;
+            System.Array.Clear(loadout.upgrades, 0, loadout.upgrades.Length);
             ApplyDefaultCharges(loadout);
         }
 
@@ -205,6 +209,21 @@ public sealed class LoadoutManager : NetworkBehaviour
     }
 
     private bool roundHasKill;
+
+    public int ServerGetUpgrade(ulong clientId, int upgrade) => GetOrCreate(clientId).upgrades[upgrade];
+
+    /// <summary>Server only: pays for one level of a mixing console upgrade.</summary>
+    public bool ServerTryBuyUpgrade(ulong clientId, int upgrade, int cost)
+    {
+        PlayerLoadout loadout = GetOrCreate(clientId);
+        if (!IsServer || loadout.credits < cost)
+            return false;
+
+        loadout.credits -= cost;
+        loadout.upgrades[upgrade]++;
+        ServerSync(clientId);
+        return true;
+    }
 
     public void ServerAddDamage(ulong attackerClientId, int amount)
     {
