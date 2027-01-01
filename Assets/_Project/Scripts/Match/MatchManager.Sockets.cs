@@ -465,7 +465,7 @@ public sealed partial class MatchManager
             && player.Team >= 0 && player.Team != team;
     }
 
-    private static bool IsNear(NetworkPlayerHealth player, int index, float radius)
+    private bool IsNear(NetworkPlayerHealth player, int index, float radius)
     {
         Vector3 delta = player.transform.position - SocketPositions[index];
         return Mathf.Abs(delta.y) < 2.5f && delta.x * delta.x + delta.z * delta.z <= radius * radius;
