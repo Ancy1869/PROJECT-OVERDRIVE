@@ -240,35 +240,20 @@ public sealed partial class MatchmakingFlow
 
     private void DrawAgentSelect(HeroDefinition hero, bool clickable)
     {
+        // Reuse the original working Heroes UI; only the context and confirmation action change.
         DrawBackdrop();
         DrawShowcase(hero);
-        Fill(new Rect(0f, 0f, ScreenWidth, ScreenHeight), new Color(0.015f, 0.01f, 0.02f, 0.48f));
+        DrawHeroGrid(clickable);
+        DrawHeroDetails(hero);
 
-        Spaced(48f, 116f, "MATCH FOUND  /  SELECT YOUR AGENT", 12, 3f, Red);
-        Text(new Rect(44f, 138f, 620f, 62f), "CHOOSE YOUR AGENT", condensedFont, 46, Color.white, TextAnchor.MiddleLeft);
-        Text(new Rect(48f, 202f, 600f, 28f), "Your team is ready. Lock in an operator to deploy.", textFont, 14, Soft, TextAnchor.MiddleLeft);
+        Fill(new Rect(0f, 0f, ScreenWidth, 104f), new Color(0.03f, 0.025f, 0.035f, 0.72f));
+        Fill(new Rect(40f, 31f, 42f, 42f), Red);
+        Text(new Rect(40f, 31f, 42f, 42f), "O", displayFont, 24, Color.white, TextAnchor.MiddleCenter);
+        Text(new Rect(96f, 31f, 300f, 24f), "PROJECT", displayFont, 17, Color.white, TextAnchor.MiddleLeft);
+        Text(new Rect(96f, 51f, 300f, 22f), "OVERDRIVE", displayFont, 17, Red, TextAnchor.MiddleLeft);
+        Spaced(420f, 45f, "MATCH FOUND  /  SELECT YOUR AGENT", 11, 2f, Red);
 
-        for (int i = 0; i < HeroCatalog.Count; i++)
-        {
-            HeroDefinition item = HeroCatalog.Get(i);
-            Rect card = new Rect(48f + (i % 4) * 190f, 260f + (i / 4) * 150f, 176f, 136f);
-            bool picked = i == showcase;
-            if (Click(card, clickable, out bool hover) && !picked)
-                Showcase(i);
-            Fill(card, picked ? new Color(0.28f, 0.055f, 0.075f, 0.96f) : hover ? new Color(0.13f, 0.08f, 0.09f, 0.94f) : Panel);
-            DrawHead(i, new Rect(card.x + 22f, card.y + 2f, 132f, 96f), picked || hover ? 1f : 0.72f);
-            Text(new Rect(card.x + 10f, card.y + 98f, card.width - 20f, 28f), item.Name.ToUpperInvariant(), displayFont, 14, Color.white, TextAnchor.MiddleCenter);
-            Outline(card, picked ? Red : Line);
-            if (picked) Fill(new Rect(card.x, card.y, 4f, card.height), Red);
-        }
-
-        const float right = 850f;
-        Spaced(right, 252f, "SELECTED OPERATOR", 11, 3f, hero.AccentColor);
-        Text(new Rect(right, 278f, 650f, 74f), hero.Name.ToUpperInvariant(), condensedFont, 58, Color.white, TextAnchor.MiddleLeft);
-        Text(new Rect(right, 352f, 620f, 56f), hero.Description, textFont, 16, Soft, TextAnchor.UpperLeft);
-        DrawAbilities(hero, 470f, 82f);
-
-        Rect confirm = new Rect(right, 820f, 650f, 56f);
+        Rect confirm = new Rect(1170f, 820f, 390f, 48f);
         bool host = NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost;
         if (Click(confirm, clickable, out bool hoverConfirm))
         {
@@ -278,8 +263,11 @@ public sealed partial class MatchmakingFlow
             else
                 agentSelectionConfirmed = true;
         }
+
         Fill(confirm, hoverConfirm ? Color.Lerp(Red, Color.white, 0.12f) : Red);
-        Text(confirm, agentSelectionConfirmed && !host ? "LOCKED IN  /  WAITING FOR HOST" : "CONFIRM AGENT", displayFont, 20, Color.white, TextAnchor.MiddleCenter);
+        Text(confirm,
+            agentSelectionConfirmed && !host ? "LOCKED IN  /  WAITING FOR HOST" : "CONFIRM AGENT",
+            displayFont, 18, Color.white, TextAnchor.MiddleCenter);
     }
 
     private void DrawLoadingScreen(HeroDefinition hero)
