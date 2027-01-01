@@ -21,6 +21,7 @@ public sealed partial class MatchManager
 
     // built on every machine
     private MapLayout layout;
+    public MapLayout Layout => layout;
     private GameObject[] doorObjects = new GameObject[0];
     private GameObject[] breakableObjects = new GameObject[0];
     private Renderer[] switchLamps = new Renderer[0];
