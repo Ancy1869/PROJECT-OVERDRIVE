@@ -25,6 +25,7 @@ public sealed class MapSkin : MonoBehaviour
         foreach (MeshFilter filter in GetComponentsInChildren<MeshFilter>())
         {
             if (filter.sharedMesh != null && filter.sharedMesh.name.StartsWith("Cube")
+                && !filter.name.StartsWith("Prop ") // doors, breakable walls, ropes keep their colour
                 && filter.GetComponent<Renderer>() != null)
                 boxes.Add(filter);
         }
@@ -221,7 +222,7 @@ public sealed class MapSkin : MonoBehaviour
     private void AddTeamLight(Color color, float side)
     {
         // Above the spawn of that team: x from the size of the map.
-        float spawnX = name == FoundryMap.RootName ? 49f : 0f;
+        float spawnX = 0f;
         foreach (TeamSpawnPoint spawn in FindObjectsByType<TeamSpawnPoint>(FindObjectsSortMode.None))
         {
             if (spawnX == 0f && spawn.transform.position.x * side > 0f)
