@@ -26,6 +26,7 @@ public sealed class MapSkin : MonoBehaviour
         {
             if (filter.sharedMesh != null && filter.sharedMesh.name.StartsWith("Cube")
                 && !filter.name.StartsWith("Prop ") // doors, breakable walls, ropes keep their colour
+                && filter.transform.Find("Prop Part") == null // already dressed by PropLook
                 && filter.GetComponent<Renderer>() != null)
                 boxes.Add(filter);
         }

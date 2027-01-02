@@ -53,7 +53,7 @@ public sealed partial class MatchManager
         {
             MapBox box = layout.Breakables[i];
             breakableObjects[i] = MapBuilder.Box(map.transform, box.Name, box.Center, box.Size, material);
-            breakableObjects[i].GetComponent<Renderer>().material.color = new Color(0.85f, 0.55f, 0.25f);
+            PropLook.Breakable(breakableObjects[i], SocketMaterial);
             wallHealth[i] = WallHealth;
         }
 
@@ -65,7 +65,7 @@ public sealed partial class MatchManager
         {
             MapDoor door = layout.Doors[i];
             doorObjects[i] = MapBuilder.Box(map.transform, "Prop Door", door.Center, door.Size, material);
-            doorObjects[i].GetComponent<Renderer>().material.color = new Color(0.75f, 0.2f, 0.65f);
+            PropLook.Door(doorObjects[i], SocketMaterial);
             doorObjects[i].SetActive(false);
 
             // The line on the floor shows where the door will be.
@@ -74,38 +74,17 @@ public sealed partial class MatchManager
 
             for (int s = 0; s < door.Switches.Length && s < 2; s++)
             {
-                Decoration(map, PrimitiveType.Cube, door.Switches[s] + Vector3.up * 0.55f,
-                    new Vector3(0.25f, 1.1f, 0.25f), new Color(0.2f, 0.2f, 0.24f));
+                PropLook.Switch(map.transform, door.Switches[s], SocketMaterial);
                 switchLamps[i * 2 + s] = Decoration(map, PrimitiveType.Sphere, door.Switches[s] + Vector3.up * 1.25f,
                     Vector3.one * 0.35f, new Color(0.2f, 0.95f, 0.4f));
             }
         }
 
-        Color rope = new Color(0.25f, 0.85f, 0.9f);
         foreach (MapZipline zip in layout.Ziplines)
-        {
-            Vector3 along = zip.B - zip.A;
-            GameObject line = Decoration(map, PrimitiveType.Cube, (zip.A + zip.B) * 0.5f + Vector3.up * 1.2f,
-                new Vector3(0.08f, 0.08f, along.magnitude), rope).gameObject;
-            line.transform.rotation = Quaternion.LookRotation(along);
-
-            foreach (Vector3 end in new[] { zip.A, zip.B })
-            {
-                Decoration(map, PrimitiveType.Cylinder, new Vector3(end.x, (end.y + 1.2f) * 0.5f, end.z),
-                    new Vector3(0.14f, (end.y + 1.2f) * 0.5f, 0.14f), new Color(0.3f, 0.32f, 0.38f));
-                Decoration(map, PrimitiveType.Cylinder, new Vector3(end.x, 0.05f, end.z),
-                    new Vector3(1.4f, 0.04f, 1.4f), rope);
-            }
-        }
+            PropLook.Zipline(map.transform, zip.A, zip.B, SocketMaterial);
 
         foreach (MapPad pad in layout.Pads)
-        {
-            Color green = new Color(0.35f, 0.95f, 0.5f);
-            Decoration(map, PrimitiveType.Cylinder, pad.Position + Vector3.up * 0.06f, new Vector3(2f, 0.05f, 2f), green);
-            GameObject arrow = Decoration(map, PrimitiveType.Cube, pad.Position + Vector3.up * 0.14f + pad.Forward * 0.4f,
-                new Vector3(0.25f, 0.05f, 0.9f), Color.white).gameObject;
-            arrow.transform.rotation = Quaternion.LookRotation(pad.Forward);
-        }
+            PropLook.Pad(map.transform, pad.Position, pad.Forward, SocketMaterial);
 
         Physics.SyncTransforms();
     }

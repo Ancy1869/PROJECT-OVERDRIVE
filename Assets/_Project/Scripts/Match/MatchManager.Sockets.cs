@@ -631,64 +631,14 @@ public sealed partial class MatchManager
         Color team = state.Owner >= 0 ? GetTeamColor(state.Owner) : new Color(0.8f, 0.8f, 0.8f);
         Color dark = new Color(0.15f, 0.16f, 0.18f);
 
-        Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.04f, 0f), new Vector3(1.6f, 0.04f, 1.6f), team);
-        Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.09f, 0f), new Vector3(1.3f, 0.04f, 1.3f), dark);
+        GadgetType gadget = (GadgetType)state.Gadget;
+        PropLook.Gadget(root.transform, gadget, team, SocketAxes[index], WireLength, SocketMaterial);
 
-        switch ((GadgetType)state.Gadget)
+        if (gadget == GadgetType.Jammer)
         {
-            case GadgetType.None:
-                Part(root, PrimitiveType.Sphere, new Vector3(0f, 0.6f, 0f), Vector3.one * 0.45f, team);
-                break;
-            case GadgetType.Turret:
-                Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.5f, 0f), new Vector3(0.2f, 0.45f, 0.2f), dark);
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(0.6f, 0.4f, 0.6f), team);
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0.5f), new Vector3(0.14f, 0.14f, 0.55f), dark);
-                break;
-            case GadgetType.Tripwire:
-            {
-                Vector3 half = SocketAxes[index] * (WireLength * 0.5f);
-                foreach (Vector3 end in new[] { -half, half })
-                    Part(root, PrimitiveType.Cube, end + Vector3.up * 0.35f, new Vector3(0.25f, 0.7f, 0.25f), team);
-
-                Vector3 size = SocketAxes[index] * WireLength + Vector3.one * 0.03f;
-                Part(root, PrimitiveType.Cube, Vector3.up * 0.4f, size, team);
-                break;
-            }
-
-            case GadgetType.Camera:
-                Part(root, PrimitiveType.Cylinder, new Vector3(0f, 1.1f, 0f), new Vector3(0.12f, 1.05f, 0.12f), dark);
-                Part(root, PrimitiveType.Sphere, new Vector3(0f, 2.25f, 0f), Vector3.one * 0.45f, team);
-                break;
-            case GadgetType.AmmoBox:
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 0.4f, 0f), new Vector3(0.9f, 0.55f, 0.6f), new Color(0.25f, 0.35f, 0.18f));
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 0.7f, 0f), new Vector3(0.95f, 0.08f, 0.65f), team);
-                break;
-            case GadgetType.MedStation:
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 0.45f, 0f), new Vector3(0.8f, 0.65f, 0.5f), Color.white);
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(0.5f, 0.16f, 0.16f), new Color(0.1f, 0.85f, 0.3f));
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.1f, 0f), new Vector3(0.16f, 0.5f, 0.16f), new Color(0.1f, 0.85f, 0.3f));
-                break;
-            case GadgetType.Jammer:
-            {
-                Color purple = new Color(0.65f, 0.25f, 0.95f);
-                Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.8f, 0f), new Vector3(0.14f, 0.75f, 0.14f), dark);
-                Part(root, PrimitiveType.Sphere, new Vector3(0f, 1.65f, 0f), Vector3.one * 0.35f, purple);
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.3f, 0f), new Vector3(0.9f, 0.07f, 0.07f), team);
-
-                // Everybody can see how far it reaches.
-                LineRenderer range = ZoneVisuals.CreateRing(root.transform, "Jammer Range", 0.12f, purple);
-                ZoneVisuals.SetRing(range, SocketPositions[index] + Vector3.up * 0.12f, JammerRange);
-                break;
-            }
-
-            case GadgetType.CashMachine:
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 0.75f, 0f), new Vector3(0.75f, 1.3f, 0.55f), dark);
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.05f, 0.29f), new Vector3(0.5f, 0.32f, 0.04f), new Color(0.2f, 0.9f, 0.45f));
-                Part(root, PrimitiveType.Cube, new Vector3(0f, 1.46f, 0f), new Vector3(0.8f, 0.14f, 0.6f), team);
-                break;
-            case GadgetType.JumpPad:
-                Part(root, PrimitiveType.Cylinder, new Vector3(0f, 0.16f, 0f), new Vector3(1.8f, 0.06f, 1.8f), team);
-                break;
+            // Everybody can see how far it reaches.
+            LineRenderer range = ZoneVisuals.CreateRing(root.transform, "Jammer Range", 0.12f, new Color(0.65f, 0.25f, 0.95f));
+            ZoneVisuals.SetRing(range, SocketPositions[index] + Vector3.up * 0.12f, JammerRange);
         }
 
         return root;
