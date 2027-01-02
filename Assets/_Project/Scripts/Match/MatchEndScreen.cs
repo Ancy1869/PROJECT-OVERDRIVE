@@ -10,8 +10,9 @@ public sealed class MatchEndScreen : MonoBehaviour
     private const float Width = 1600f;
     private const float Height = 900f;
 
-    private static readonly Color Gold = new Color(1f, 0.85f, 0.1f);
-    private static readonly Color Faded = new Color(1f, 1f, 1f, 0.55f);
+    private static readonly Color Red = new Color(1f, 0.27f, 0.29f);
+    private static readonly Color Gold = Red;
+    private static readonly Color Faded = new Color(1f, 1f, 1f, 0.52f);
 
     private readonly Dictionary<int, GUIStyle> styles = new Dictionary<int, GUIStyle>();
     private float openedAt = -1f;
@@ -57,7 +58,7 @@ public sealed class MatchEndScreen : MonoBehaviour
 
         GUI.matrix = Matrix4x4.identity;
         float fadeIn = Mathf.Clamp01((Time.unscaledTime - openedAt) / 0.6f);
-        Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0.03f, 0.04f, 0.08f, 0.97f * fadeIn));
+        Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0.018f, 0.012f, 0.02f, 0.985f * fadeIn));
 
         GUI.matrix = Matrix4x4.TRS(
             new Vector3((Screen.width - Width * scale) * 0.5f, (Screen.height - Height * scale) * 0.5f, 0f),
@@ -67,8 +68,10 @@ public sealed class MatchEndScreen : MonoBehaviour
         int winner = match.Score(0) >= match.Score(1) ? 0 : 1;
         bool won = own == winner;
 
-        Label(new Rect(0f, 20f, Width, 90f), won ? "VICTORY" : "DEFEAT", 72,
-            won ? new Color(0.35f, 1f, 0.6f) : new Color(1f, 0.35f, 0.35f), TextAnchor.MiddleCenter);
+        Label(new Rect(0f, 10f, Width, 24f), "PROJECT OVERDRIVE  //  MATCH COMPLETE", 13, Faded, TextAnchor.MiddleCenter);
+        Label(new Rect(0f, 30f, Width, 78f), won ? "VICTORY" : "DEFEAT", 68,
+            won ? new Color(1f, 0.42f, 0.44f) : new Color(0.72f, 0.25f, 0.28f), TextAnchor.MiddleCenter);
+        Fill(new Rect(70f, 110f, Width - 140f, 2f), new Color(Red.r, Red.g, Red.b, 0.8f));
         Label(new Rect(0f, 112f, Width / 2f - 50f, 44f), MatchManager.GetTeamName(0) + "   " + match.Score(0), 32,
             MatchManager.GetTeamColor(0), TextAnchor.MiddleRight);
         Label(new Rect(Width / 2f - 50f, 112f, 100f, 44f), ":", 32, Color.white, TextAnchor.MiddleCenter);
@@ -95,7 +98,8 @@ public sealed class MatchEndScreen : MonoBehaviour
 
         Rect leave = new Rect(Width / 2f - 130f, 832f, 260f, 48f);
         bool hover = leave.Contains(Event.current.mousePosition);
-        Fill(leave, hover ? new Color(1f, 0.38f, 0.42f) : new Color(0.92f, 0.22f, 0.3f));
+        Fill(leave, hover ? new Color(1f, 0.38f, 0.42f) : new Color(0.78f, 0.12f, 0.17f));
+        Frame(leave, new Color(Red.r, Red.g, Red.b, 0.9f), 1f);
         Label(leave, "LEAVE MATCH", 20, Color.white, TextAnchor.MiddleCenter);
         if (GUI.Button(leave, GUIContent.none, GUIStyle.none))
             MatchmakingFlow.LeaveMatch();
@@ -110,12 +114,13 @@ public sealed class MatchEndScreen : MonoBehaviour
         Color accent = hero.AccentColor;
         Rect card = new Rect(70f, 190f, 440f, 580f);
 
-        Fill(card, new Color(accent.r * 0.2f, accent.g * 0.2f, accent.b * 0.2f, 1f));
-        Frame(card, Gold, 3f);
-        Label(new Rect(card.x, card.y + 14f, card.width, 40f), "MATCH MVP", 30, Gold, TextAnchor.MiddleCenter);
+        Fill(card, new Color(0.045f, 0.028f, 0.035f, 1f));
+        Fill(new Rect(card.x, card.y, card.width, 5f), Red);
+        Frame(card, new Color(Red.r, Red.g, Red.b, 0.72f), 2f);
+        Label(new Rect(card.x, card.y + 14f, card.width, 40f), "// MATCH MVP", 27, Red, TextAnchor.MiddleCenter);
 
         Rect art = new Rect(card.x + 40f, card.y + 66f, card.width - 80f, 270f);
-        Fill(art, new Color(accent.r, accent.g, accent.b, 0.18f));
+        Fill(art, new Color(Red.r, Red.g, Red.b, 0.12f));
         Texture2D splash = Resources.Load<Texture2D>("Heroes/" + hero.ResourceFolder + "/Splash");
         if (splash != null)
             GUI.DrawTexture(art, splash, ScaleMode.ScaleToFit);
@@ -145,7 +150,7 @@ public sealed class MatchEndScreen : MonoBehaviour
         const float width = 970f;
         Color color = MatchManager.GetTeamColor(team);
 
-        Fill(new Rect(x, y, width, 3f), color);
+        Fill(new Rect(x, y, width, 3f), Red);
         Label(new Rect(x + 16f, y + 8f, 220f, 26f), MatchManager.GetTeamName(team), 18, color, TextAnchor.MiddleLeft);
         Columns(x, y + 8f, 13, Faded, "AGENT", "K", "D", "DAMAGE", "1ST", "STREAK");
         y += 40f;
@@ -168,10 +173,10 @@ public sealed class MatchEndScreen : MonoBehaviour
             ScoreBoard.Row row = rows[i];
             HeroDefinition hero = HeroCatalog.Get(row.Hero);
 
-            Fill(new Rect(x, y, width, height), new Color(1f, 1f, 1f, i == mvp ? 0.14f : 0.05f));
-            Fill(new Rect(x, y, 4f, height), hero.AccentColor);
-            Label(new Rect(x + 16f, y, 260f, height), ScoreBoard.NameOf(row.Id) + (i == mvp ? "   MVP" : string.Empty), 17,
-                i == mvp ? Gold : Color.white, TextAnchor.MiddleLeft);
+            Fill(new Rect(x, y, width, height), new Color(1f, 1f, 1f, i == mvp ? 0.12f : 0.035f));
+            Fill(new Rect(x, y, 4f, height), i == mvp ? Red : new Color(1f, 1f, 1f, 0.18f));
+            Label(new Rect(x + 16f, y, 260f, height), ScoreBoard.NameOf(row.Id) + (i == mvp ? "   // MVP" : string.Empty), 17,
+                i == mvp ? Red : Color.white, TextAnchor.MiddleLeft);
             Columns(x, y + (height - 26f) * 0.5f, 17, Color.white, hero.Name, row.Kills.ToString(), row.Deaths.ToString(),
                 row.Damage.ToString(), row.FirstBloods.ToString(), row.BestStreak.ToString());
             y += height + 4f;
