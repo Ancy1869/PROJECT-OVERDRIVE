@@ -20,14 +20,14 @@ public sealed class HeroSelectScreen : MonoBehaviour
     private const float Width = 1600f;
     private const float Height = 900f;
 
-    private static readonly Color Gold = new Color(1f, 0.85f, 0.1f);
+    private static readonly Color Gold = new Color(1f, 0.27f, 0.29f);
     private static readonly Color LockedGreen = new Color(0.35f, 1f, 0.55f);
 
     private readonly Dictionary<string, Texture2D> art = new Dictionary<string, Texture2D>();
     private readonly Dictionary<int, GUIStyle> styles = new Dictionary<int, GUIStyle>();
 
     private Texture2D fade;
-    private Color background = new Color(0.05f, 0.06f, 0.1f);
+    private Color background = new Color(0.018f, 0.012f, 0.02f);
     private int shownHero = -1;
     private int shownAbility;
     private float shownSince;
@@ -127,7 +127,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
     {
         // The whole screen takes on a dark shade of the chosen agent.
         Color accent = hero.AccentColor;
-        Color target = new Color(0.03f + accent.r * 0.09f, 0.04f + accent.g * 0.09f, 0.07f + accent.b * 0.09f, 1f);
+        Color target = new Color(0.018f + accent.r * 0.025f, 0.012f + accent.g * 0.008f, 0.02f + accent.b * 0.01f, 1f);
         if (Event.current.type == EventType.Repaint)
             background = Color.Lerp(background, target, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
 
@@ -141,9 +141,11 @@ public sealed class HeroSelectScreen : MonoBehaviour
         float seconds = match.HeroSelectSecondsLeft;
         Color timeColor = seconds <= 5f ? new Color(1f, 0.3f, 0.25f) : Color.white;
 
-        Label(new Rect(0f, 12f, Width, 30f), "SELECT YOUR AGENT", 20, Color.white, TextAnchor.MiddleCenter);
-        Label(new Rect(0f, 40f, Width, 52f), Mathf.CeilToInt(seconds).ToString(), 44, timeColor, TextAnchor.MiddleCenter);
-        Label(new Rect(40f, 20f, 400f, 30f), GameMaps.Names[GameMaps.Selected], 18,
+        Label(new Rect(0f, 8f, Width, 22f), "PROJECT OVERDRIVE  //  MATCH FOUND", 13, Gold, TextAnchor.MiddleCenter);
+        Label(new Rect(0f, 30f, Width, 30f), "SELECT YOUR AGENT", 20, Color.white, TextAnchor.MiddleCenter);
+        Label(new Rect(0f, 57f, Width, 42f), Mathf.CeilToInt(seconds).ToString(), 36, timeColor, TextAnchor.MiddleCenter);
+        Fill(new Rect(40f, 102f, Width - 80f, 2f), new Color(Gold.r, Gold.g, Gold.b, 0.8f));
+        Label(new Rect(40f, 20f, 400f, 30f), GameMaps.Names[GameMaps.Selected].ToUpperInvariant(), 15,
             new Color(1f, 1f, 1f, 0.6f), TextAnchor.MiddleLeft);
     }
 
@@ -166,7 +168,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
             HeroDefinition hero = HeroCatalog.Get(entry.HeroId);
             Rect row = new Rect(40f, y, 270f, 76f);
 
-            Fill(row, new Color(1f, 1f, 1f, isYou ? 0.13f : 0.06f));
+            Fill(row, new Color(0.12f, 0.025f, 0.035f, isYou ? 0.78f : 0.48f));
             Fill(new Rect(row.x, row.y, 4f, row.height), entry.Locked ? LockedGreen : hero.AccentColor);
             DrawPortrait(new Rect(row.x + 12f, row.y + 6f, 64f, 64f), hero, entry.Locked ? 1f : 0.55f);
 
@@ -199,7 +201,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
 
             // Their agents stay secret, only the lock state shows.
             Rect row = new Rect(1290f, y, 270f, 76f);
-            Fill(row, new Color(1f, 1f, 1f, 0.06f));
+            Fill(row, new Color(0.045f, 0.025f, 0.035f, 0.82f));
             Fill(new Rect(row.xMax - 4f, row.y, 4f, row.height),
                 entry.Locked ? LockedGreen : MatchManager.GetTeamColor(enemyTeam));
 
@@ -241,7 +243,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
             bool active = shownAbility == slot;
             Color color = slot == HeroKit.UltimateSlot ? Gold : hero.AccentColor;
 
-            Fill(rect, new Color(color.r, color.g, color.b, active ? 0.3f : 0.1f));
+            Fill(rect, new Color(color.r, color.g, color.b, active ? 0.34f : 0.12f));
             Frame(rect, new Color(color.r, color.g, color.b, active ? 1f : 0.4f), active ? 2f : 1f);
             Label(new Rect(rect.x, rect.y + 6f, rect.width, 46f), HeroKit.SlotKeys[slot].ToString(), 34,
                 Color.white, TextAnchor.MiddleCenter);
@@ -261,7 +263,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
 
     private void DrawWeapon(Rect rect, string tag, WeaponStats weapon)
     {
-        Fill(rect, new Color(0f, 0f, 0f, 0.35f));
+        Fill(rect, new Color(0.08f, 0.025f, 0.035f, 0.82f));
 
         string damage = weapon.Pellets > 1 ? weapon.Pellets + " x " + weapon.Damage : weapon.Damage.ToString();
         string ammo = weapon.Sound == WeaponSound.Chain ? "no ammo" : "mag " + weapon.MagazineSize;
@@ -383,7 +385,7 @@ public sealed class HeroSelectScreen : MonoBehaviour
     private void DrawPortrait(Rect rect, HeroDefinition hero, float brightness)
     {
         Color accent = hero.AccentColor;
-        Fill(rect, new Color(accent.r * 0.22f, accent.g * 0.22f, accent.b * 0.22f, 1f));
+        Fill(rect, new Color(0.035f + accent.r * 0.08f, 0.012f + accent.g * 0.015f, 0.02f + accent.b * 0.02f, 1f));
         Tinted(rect, fade, new Color(accent.r, accent.g, accent.b, 0.6f * brightness));
 
         Texture2D portrait = Art(hero, "Portrait");
