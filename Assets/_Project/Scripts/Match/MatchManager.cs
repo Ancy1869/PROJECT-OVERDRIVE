@@ -78,6 +78,9 @@ public sealed partial class MatchManager : NetworkBehaviour
     [SerializeField, Min(0.5f)] private float waitingRespawnSeconds = 2f;
 
     private readonly NetworkVariable<MatchPhase> phase = new NetworkVariable<MatchPhase>(MatchPhase.Waiting);
+    // Set by the host when the lobby's post-match-found agent select is used.
+    // The in-match HeroSelectScreen stays hidden while clients submit their picks.
+    private readonly NetworkVariable<bool> lobbyAgentSelection = new NetworkVariable<bool>(false);
     private readonly NetworkVariable<int> scoreTeam0 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<int> scoreTeam1 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<int> roundNumber = new NetworkVariable<int>(0);
@@ -169,6 +172,8 @@ public sealed partial class MatchManager : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         Instance = this;
+        if (IsServer)
+            lobbyAgentSelection.Value = PlayerPrefs.GetInt("overdrive.lobbyAgentSelect", 0) == 1;
 
         // The map first: the server needs its spawn points before anybody is spawned.
         if (IsServer)
@@ -187,6 +192,11 @@ public sealed partial class MatchManager : NetworkBehaviour
 
         if (!Application.isBatchMode && GetComponent<Minimap>() == null)
             gameObject.AddComponent<Minimap>();
+
+        // The lobby selection is submitted to the server once the match enters its
+        // normal hero-select phase. That phase becomes a short hidden hand-off, not a
+        // second visible selection screen.
+        StartCoroutine(SubmitLobbyAgentSelection());
 
         if (!IsServer)
             return;
@@ -411,6 +421,61 @@ public sealed partial class MatchManager : NetworkBehaviour
         phaseEndsAt.Value = 0d;
     }
 
+    private IEnumerator SubmitLobbyAgentSelection()
+    {
+        // NetworkVariables are synchronized with the spawned MatchManager before this
+        // coroutine's first frame on clients.
+        yield return null;
+        if (!IsSpawned || !lobbyAgentSelection.Value)
+            yield break;
+
+        while (IsSpawned && phase.Value != MatchPhase.HeroSelect)
+            yield return null;
+
+        if (!IsSpawned)
+            yield break;
+
+        int heroId = Mathf.Clamp(
+            PlayerPrefs.GetInt("overdrive.showcase", HeroCatalog.DefaultHeroId),
+            0, HeroCatalog.Count - 1);
+
+        if (IsServer)
+            ServerApplyLobbyAgentSelection(NetworkManager.LocalClientId, heroId);
+        else
+            SubmitLobbyAgentSelectionRpc(heroId);
+
+        PlayerPrefs.DeleteKey("overdrive.lobbyAgentSelect");
+        PlayerPrefs.Save();
+    }
+
+    [Rpc(SendTo.Server, Delivery = RpcDelivery.Reliable, RequireOwnership = false)]
+    private void SubmitLobbyAgentSelectionRpc(int heroId, RpcParams rpcParams = default)
+    {
+        if (!IsServer)
+            return;
+
+        ServerApplyLobbyAgentSelection(rpcParams.Receive.SenderClientId, heroId);
+    }
+
+    private void ServerApplyLobbyAgentSelection(ulong clientId, int heroId)
+    {
+        if (!IsServer || !lobbyAgentSelection.Value || phase.Value != MatchPhase.HeroSelect)
+            return;
+
+        int index = FindSelection(clientId);
+        if (index < 0)
+            return;
+
+        HeroSelection entry = selections[index];
+        if (!HeroCatalog.IsValid(heroId)
+            || IsHeroLockedByTeammate(entry.Team, heroId, clientId))
+            heroId = FirstFreeHero(entry.Team, clientId);
+
+        entry.HeroId = heroId;
+        entry.Locked = true;
+        selections[index] = entry;
+    }
+
     private void StartMatch()
     {
         scoreTeam0.Value = 0;
@@ -483,6 +548,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         }
 
         selections.Clear();
+        lobbyAgentSelection.Value = false;
         StartRound();
     }
 
@@ -777,6 +843,7 @@ public sealed partial class MatchManager : NetworkBehaviour
     // -------------------------------------------------------------------- zone
 
     public MatchPhase Phase => phase.Value;
+    public bool UsesLobbyAgentSelection => lobbyAgentSelection.Value;
     public int Score(int team) => team == 0 ? scoreTeam0.Value : scoreTeam1.Value;
     public float PhaseSecondsLeft => Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
     public int RoundNumber => roundNumber.Value;

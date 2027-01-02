@@ -37,7 +37,8 @@ public sealed class HeroSelectScreen : MonoBehaviour
         get
         {
             MatchManager match = MatchManager.Instance;
-            return match != null && match.IsSpawned && match.Phase == MatchPhase.HeroSelect;
+            return match != null && match.IsSpawned && match.Phase == MatchPhase.HeroSelect
+                && !match.UsesLobbyAgentSelection;
         }
     }
 
