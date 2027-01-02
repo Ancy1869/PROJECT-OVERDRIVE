@@ -241,8 +241,21 @@ public sealed partial class MatchmakingFlow
     private void DrawAgentSelect(HeroDefinition hero, bool clickable)
     {
         DrawBackdrop();
-        DrawShowcase(hero);
         Fill(new Rect(0f, 0f, ScreenWidth, ScreenHeight), new Color(0.015f, 0.01f, 0.02f, 0.48f));
+
+        // The picked agent stands between the grid and the details.
+        Color accent = hero.AccentColor;
+        Draw(new Rect(610f, 150f, 640f, 720f), glowTexture, new Color(accent.r, accent.g, accent.b, 0.16f));
+        Texture2D splash = Resources.Load<Texture2D>("Heroes/" + hero.ResourceFolder + "/Splash");
+        Texture2D art = splash != null ? splash : agentArt[showcase];
+        if (art != null)
+            Draw(new Rect(620f, 128f, 624f, 780f), art, Color.white);
+        Draw(new Rect(560f, 700f, 740f, 200f), fadeTexture, new Color(0.05f, 0.025f, 0.035f, 0.97f));
+
+        if (Click(new Rect(1420f, 40f, 140f, 40f), clickable, out bool hoverLeave))
+            CancelSearchOrLeave();
+        Outline(new Rect(1420f, 40f, 140f, 40f), new Color(1f, 1f, 1f, hoverLeave ? 0.8f : 0.2f));
+        Text(new Rect(1420f, 40f, 140f, 40f), "LEAVE", displayFont, 13, Color.white, TextAnchor.MiddleCenter);
 
         Spaced(48f, 116f, "MATCH FOUND  /  SELECT YOUR AGENT", 12, 3f, Red);
         Text(new Rect(44f, 138f, 620f, 62f), "CHOOSE YOUR AGENT", condensedFont, 46, Color.white, TextAnchor.MiddleLeft);
@@ -251,24 +264,24 @@ public sealed partial class MatchmakingFlow
         for (int i = 0; i < HeroCatalog.Count; i++)
         {
             HeroDefinition item = HeroCatalog.Get(i);
-            Rect card = new Rect(48f + (i % 4) * 190f, 260f + (i / 4) * 150f, 176f, 136f);
+            Rect card = new Rect(48f + (i % 4) * 166f, 260f + (i / 4) * 150f, 156f, 136f);
             bool picked = i == showcase;
             if (Click(card, clickable, out bool hover) && !picked)
                 Showcase(i);
             Fill(card, picked ? new Color(0.28f, 0.055f, 0.075f, 0.96f) : hover ? new Color(0.13f, 0.08f, 0.09f, 0.94f) : Panel);
-            DrawHead(i, new Rect(card.x + 22f, card.y + 2f, 132f, 96f), picked || hover ? 1f : 0.72f);
+            DrawHead(i, new Rect(card.x + 12f, card.y + 2f, 132f, 96f), picked || hover ? 1f : 0.72f);
             Text(new Rect(card.x + 10f, card.y + 98f, card.width - 20f, 28f), item.Name.ToUpperInvariant(), displayFont, 14, Color.white, TextAnchor.MiddleCenter);
             Outline(card, picked ? Red : Line);
             if (picked) Fill(new Rect(card.x, card.y, 4f, card.height), Red);
         }
 
-        const float right = 850f;
+        const float right = 1170f;
         Spaced(right, 252f, "SELECTED OPERATOR", 11, 3f, hero.AccentColor);
-        Text(new Rect(right, 278f, 650f, 74f), hero.Name.ToUpperInvariant(), condensedFont, 58, Color.white, TextAnchor.MiddleLeft);
-        Text(new Rect(right, 352f, 620f, 56f), hero.Description, textFont, 16, Soft, TextAnchor.UpperLeft);
+        Text(new Rect(right, 278f, 390f, 74f), hero.Name.ToUpperInvariant(), condensedFont, 58, Color.white, TextAnchor.MiddleLeft);
+        Text(new Rect(right, 352f, 390f, 64f), hero.Description, textFont, 16, Soft, TextAnchor.UpperLeft);
         DrawAbilities(hero, 470f, 82f);
 
-        Rect confirm = new Rect(right, 820f, 650f, 56f);
+        Rect confirm = new Rect(right, 820f, 390f, 56f);
         bool host = NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost;
         if (Click(confirm, clickable, out bool hoverConfirm))
         {
@@ -282,7 +295,7 @@ public sealed partial class MatchmakingFlow
                 agentSelectionConfirmed = true;
         }
         Fill(confirm, hoverConfirm ? Color.Lerp(Red, Color.white, 0.12f) : Red);
-        Text(confirm, agentSelectionConfirmed && !host ? "LOCKED IN  /  WAITING FOR HOST" : "CONFIRM AGENT", displayFont, 20, Color.white, TextAnchor.MiddleCenter);
+        Text(confirm, agentSelectionConfirmed && !host ? "WAITING FOR HOST" : "CONFIRM AGENT", displayFont, 18, Color.white, TextAnchor.MiddleCenter);
     }
 
     private void DrawLoadingScreen(HeroDefinition hero)

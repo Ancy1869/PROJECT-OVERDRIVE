@@ -81,6 +81,7 @@ public sealed partial class MatchManager : NetworkBehaviour
     // Set by the host when the lobby's post-match-found agent select is used.
     // The in-match HeroSelectScreen stays hidden while clients submit their picks.
     private readonly NetworkVariable<bool> lobbyAgentSelection = new NetworkVariable<bool>(false);
+    private bool pickedInLobby; // this machine's player confirmed an agent in the lobby
     private readonly NetworkVariable<int> scoreTeam0 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<int> scoreTeam1 = new NetworkVariable<int>(0);
     private readonly NetworkVariable<int> roundNumber = new NetworkVariable<int>(0);
@@ -192,6 +193,9 @@ public sealed partial class MatchManager : NetworkBehaviour
 
         if (!Application.isBatchMode && GetComponent<Minimap>() == null)
             gameObject.AddComponent<Minimap>();
+
+        // Only a player who confirmed an agent in the lobby skips the in-match selection.
+        pickedInLobby = PlayerPrefs.GetInt("overdrive.lobbyAgentConfirmed", 0) == 1;
 
         // The lobby selection is submitted to the server once the match enters its
         // normal hero-select phase. That phase becomes a short hidden hand-off, not a
@@ -426,16 +430,14 @@ public sealed partial class MatchManager : NetworkBehaviour
         // NetworkVariables are synchronized with the spawned MatchManager before this
         // coroutine's first frame on clients.
         yield return null;
-        if (!IsSpawned || !lobbyAgentSelection.Value)
+        if (!IsSpawned || !lobbyAgentSelection.Value || !pickedInLobby)
+        {
+            PlayerPrefs.DeleteKey("overdrive.lobbyAgentSelect");
+            PlayerPrefs.DeleteKey("overdrive.lobbyAgentConfirmed");
             yield break;
+        }
 
         while (IsSpawned && phase.Value != MatchPhase.HeroSelect)
-            yield return null;
-
-        // Keep the normal server-side timeout as a fallback, but do not lock a player's
-        // pick until they have actually pressed CONFIRM in the lobby agent-select screen.
-        while (IsSpawned && phase.Value == MatchPhase.HeroSelect
-            && PlayerPrefs.GetInt("overdrive.lobbyAgentConfirmed", 0) != 1)
             yield return null;
 
         if (!IsSpawned || phase.Value != MatchPhase.HeroSelect)
@@ -850,7 +852,7 @@ public sealed partial class MatchManager : NetworkBehaviour
     // -------------------------------------------------------------------- zone
 
     public MatchPhase Phase => phase.Value;
-    public bool UsesLobbyAgentSelection => lobbyAgentSelection.Value;
+    public bool UsesLobbyAgentSelection => lobbyAgentSelection.Value && pickedInLobby;
     public int Score(int team) => team == 0 ? scoreTeam0.Value : scoreTeam1.Value;
     public float PhaseSecondsLeft => Mathf.Max(0f, (float)(phaseEndsAt.Value - NetworkManager.ServerTime.Time));
     public int RoundNumber => roundNumber.Value;
