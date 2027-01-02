@@ -692,15 +692,18 @@ public sealed class LoadoutManager : NetworkBehaviour
 
         ScoreBoard.Draw(NetworkManager.LocalClientId);
 
-        GUI.Label(
-            new Rect(Screen.width - 260f, 12f, 240f, 26f),
-            "CREDITS  " + localCredits,
-            rightStyle);
-
-        GUI.Label(
-            new Rect(Screen.width - 260f, 38f, 240f, 22f),
-            HeroCatalog.Get(localHeroId).Name,
-            smallRightStyle);
+        Color previousHudColor = GUI.color;
+        Rect creditPanel = new Rect(Screen.width - 224f, 18f, 202f, 54f);
+        GUI.color = new Color(0.012f, 0.012f, 0.018f, 0.86f);
+        GUI.DrawTexture(creditPanel, Texture2D.whiteTexture);
+        GUI.color = new Color(1f, 0.13f, 0.2f, 1f);
+        GUI.DrawTexture(new Rect(creditPanel.x, creditPanel.y, 3f, creditPanel.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(creditPanel.x + 12f, creditPanel.y + 3f, creditPanel.width - 22f, 26f),
+            "<color=#ff5964>¤</color>  " + localCredits, rightStyle);
+        GUI.Label(new Rect(creditPanel.x + 12f, creditPanel.y + 29f, creditPanel.width - 22f, 18f),
+            HeroCatalog.Get(localHeroId).Name.ToUpperInvariant(), smallRightStyle);
+        GUI.color = previousHudColor;
 
         DrawAbilityBar();
 
@@ -720,21 +723,18 @@ public sealed class LoadoutManager : NetworkBehaviour
     private void DrawAbilityBar()
     {
         const float boxWidth = 112f;
-        const float boxHeight = 62f;
-        const float gap = 8f;
+        const float boxHeight = 66f;
+        const float gap = 7f;
 
         float totalWidth = (HeroKit.AbilityCount + 1) * boxWidth + HeroKit.AbilityCount * gap;
         float startX = Screen.width * 0.5f - totalWidth * 0.5f;
-        float y = Screen.height - boxHeight - 24f;
-
+        float y = Screen.height - boxHeight - 22f;
         Color previousColor = GUI.color;
 
         for (int i = 0; i < HeroKit.AbilityCount; i++)
         {
             AbilityDefinition ability = HeroCatalog.GetAbility(localHeroId, i);
             Rect rect = new Rect(startX + i * (boxWidth + gap), y, boxWidth, boxHeight);
-
-            // Abilities without charges (Soul Card) show their own state instead of "n / max".
             string status;
             bool usable;
             if (ability.SelfManaged)
@@ -749,32 +749,44 @@ public sealed class LoadoutManager : NetworkBehaviour
                 status = localCharges[i] + " / " + ability.MaxCharges;
             }
 
-            GUI.color = usable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
-            GUI.Box(rect, GUIContent.none);
-            GUI.Label(new Rect(rect.x, rect.y + 4f, rect.width, 18f), "[" + HeroKit.SlotKeys[i] + "]  " + ability.DisplayName, smallStyle);
-            GUI.Label(new Rect(rect.x, rect.y + 26f, rect.width, 28f), status, ability.SelfManaged ? smallStyle : titleStyle);
+            GUI.color = new Color(0.012f, 0.012f, 0.018f, usable ? 0.94f : 0.76f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = usable ? new Color(1f, 0.15f, 0.22f, 1f) : new Color(0.34f, 0.12f, 0.15f, 1f);
+            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 3f), Texture2D.whiteTexture);
+
+            GUI.color = usable ? Color.white : new Color(0.58f, 0.56f, 0.59f);
+            GUI.Label(new Rect(rect.x + 5f, rect.y + 8f, rect.width - 10f, 20f),
+                "[" + HeroKit.SlotKeys[i] + "]  " + ability.DisplayName.ToUpperInvariant(), smallStyle);
+            GUIStyle chargeStyle = new GUIStyle(titleStyle)
+            {
+                fontSize = ability.SelfManaged ? 13 : 20,
+                normal = { textColor = usable ? Color.white : new Color(0.6f, 0.57f, 0.6f) }
+            };
+            GUI.Label(new Rect(rect.x + 4f, rect.y + 31f, rect.width - 8f, 27f), status, chargeStyle);
         }
 
-        // Ultimate
         AbilityDefinition ultimate = HeroCatalog.GetAbility(localHeroId, HeroKit.UltimateSlot);
         Rect ultRect = new Rect(startX + HeroKit.AbilityCount * (boxWidth + gap), y, boxWidth, boxHeight);
         bool ultReady = localUltPoints >= ultPointsRequired;
-
-        GUI.color = Color.white;
-        GUI.Box(ultRect, GUIContent.none);
-        GUI.Label(new Rect(ultRect.x, ultRect.y + 4f, ultRect.width, 18f), "[" + HeroKit.SlotKeys[HeroKit.UltimateSlot] + "]  " + ultimate.DisplayName, smallStyle);
-
         float fill = Mathf.Clamp01((float)localUltPoints / ultPointsRequired);
-        GUI.color = new Color(0.1f, 0.1f, 0.1f, 0.9f);
-        GUI.Box(new Rect(ultRect.x + 8f, ultRect.y + 30f, ultRect.width - 16f, 10f), GUIContent.none);
-        GUI.color = ultReady ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(0.2f, 0.8f, 1f, 1f);
-        GUI.Box(new Rect(ultRect.x + 10f, ultRect.y + 32f, (ultRect.width - 20f) * fill, 6f), GUIContent.none);
+
+        GUI.color = new Color(0.012f, 0.012f, 0.018f, 0.96f);
+        GUI.DrawTexture(ultRect, Texture2D.whiteTexture);
+        GUI.color = ultReady ? new Color(1f, 0.16f, 0.23f) : new Color(0.45f, 0.12f, 0.16f);
+        GUI.DrawTexture(new Rect(ultRect.x, ultRect.y, ultRect.width, 3f), Texture2D.whiteTexture);
+        GUI.color = new Color(0.19f, 0.025f, 0.045f, 1f);
+        GUI.DrawTexture(new Rect(ultRect.x + 9f, ultRect.y + 43f, ultRect.width - 18f, 6f), Texture2D.whiteTexture);
+        if (fill > 0f)
+        {
+            GUI.color = new Color(1f, 0.16f, 0.23f, 1f);
+            GUI.DrawTexture(new Rect(ultRect.x + 9f, ultRect.y + 43f, (ultRect.width - 18f) * fill, 6f), Texture2D.whiteTexture);
+        }
 
         GUI.color = Color.white;
-        GUI.Label(
-            new Rect(ultRect.x, ultRect.y + 42f, ultRect.width, 18f),
-            ultReady ? "<color=#ffd91a>READY</color>" : localUltPoints + " / " + ultPointsRequired,
-            smallStyle);
+        GUI.Label(new Rect(ultRect.x + 5f, ultRect.y + 8f, ultRect.width - 10f, 20f),
+            "[" + HeroKit.SlotKeys[HeroKit.UltimateSlot] + "]  " + ultimate.DisplayName.ToUpperInvariant(), smallStyle);
+        GUI.Label(new Rect(ultRect.x + 4f, ultRect.y + 29f, ultRect.width - 8f, 18f),
+            ultReady ? "<color=#ff5964>READY</color>" : localUltPoints + " / " + ultPointsRequired, smallStyle);
 
         GUI.color = previousColor;
     }

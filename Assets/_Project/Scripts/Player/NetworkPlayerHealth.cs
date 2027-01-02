@@ -343,25 +343,43 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void DrawOwnHealthBar()
     {
-        const float width = 250f;
-        const float height = 24f;
+        const float width = 268f;
+        const float height = 48f;
         const float x = 28f;
-        float y = Screen.height - 58f;
-
+        float y = Screen.height - 78f;
         float fill = MaxHealth > 0
             ? Mathf.Clamp01((float)currentHealth.Value / MaxHealth)
             : 0f;
 
         Color previousColor = GUI.color;
-        GUI.color = new Color(0.16f, 0.025f, 0.025f, 0.95f);
-        GUI.Box(new Rect(x, y, width, height), GUIContent.none);
+        GUI.color = new Color(0.012f, 0.012f, 0.018f, 0.92f);
+        GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
+        GUI.color = new Color(1f, 0.13f, 0.2f, 1f);
+        GUI.DrawTexture(new Rect(x, y, 3f, height), Texture2D.whiteTexture);
 
-        GUI.color = new Color(0.9f, 0.08f, 0.08f, 1f);
-        GUI.Box(new Rect(x + 3f, y + 3f, (width - 6f) * fill, height - 6f), GUIContent.none);
+        GUI.color = new Color(0.18f, 0.025f, 0.04f, 1f);
+        GUI.DrawTexture(new Rect(x + 12f, y + 29f, width - 24f, 7f), Texture2D.whiteTexture);
+        GUI.color = fill <= 0.3f ? new Color(1f, 0.22f, 0.18f) : new Color(0.92f, 0.12f, 0.2f);
+        if (fill > 0f)
+            GUI.DrawTexture(new Rect(x + 12f, y + 29f, (width - 24f) * fill, 7f), Texture2D.whiteTexture);
 
+        GUIStyle label = new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleLeft,
+            fontSize = 11,
+            fontStyle = FontStyle.Bold
+        };
+        label.normal.textColor = new Color(0.72f, 0.69f, 0.72f);
         GUI.color = Color.white;
-        GUI.Label(new Rect(x, y - 22f, width, 20f),
-            $"HEALTH  {currentHealth.Value} / {MaxHealth}");
+        GUI.Label(new Rect(x + 12f, y + 5f, 110f, 18f), "VITALS", label);
+        GUIStyle value = new GUIStyle(label)
+        {
+            alignment = TextAnchor.MiddleRight,
+            fontSize = 16
+        };
+        value.normal.textColor = Color.white;
+        GUI.Label(new Rect(x + 126f, y + 2f, width - 138f, 22f),
+            currentHealth.Value + " <color=#77747b>/ " + MaxHealth + "</color>", value);
         GUI.color = previousColor;
     }
 

@@ -1017,6 +1017,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         string color = magazineNow <= 0 ? "#ff3030" : low ? "#ffb020" : "#ffffff";
 
         Rect area = new Rect(Screen.width - 330f, Screen.height - 130f, 310f, 60f);
+        Color previousHudColor = GUI.color;
+        Rect ammoPanel = new Rect(Screen.width - 342f, Screen.height - 142f, 326f, 112f);
+        GUI.color = new Color(0.012f, 0.012f, 0.018f, 0.86f);
+        GUI.DrawTexture(ammoPanel, Texture2D.whiteTexture);
+        GUI.color = new Color(1f, 0.13f, 0.2f, 1f);
+        GUI.DrawTexture(new Rect(ammoPanel.x + ammoPanel.width - 3f, ammoPanel.y, 3f, ammoPanel.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
         if (!IsMelee(GetWeapon(slot).Sound))
             GUI.Label(area, "<color=" + color + ">" + magazineNow + "</color>  <size=22>/ " + reserveNow + "</size>", ammoStyle);
 
@@ -1047,9 +1054,11 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
         if (weapon.Sound == WeaponSound.Beat)
         {
             int step = beatCount.Value % 4;
-            string beats = step == 3 ? "<color=#1ae6cc>DROP READY  x2</color>" : "BEAT " + new string('|', step + 1);
+            string beats = step == 3 ? "<color=#ff5964>DROP READY  x2</color>" : "BEAT " + new string('|', step + 1);
             GUI.Label(new Rect(Screen.width - 430f, Screen.height - 180f, 410f, 22f), beats, weaponNameStyle);
         }
+
+        GUI.color = previousHudColor;
     }
 
     /// <summary>
