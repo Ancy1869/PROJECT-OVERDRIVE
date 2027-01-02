@@ -432,7 +432,13 @@ public sealed partial class MatchManager : NetworkBehaviour
         while (IsSpawned && phase.Value != MatchPhase.HeroSelect)
             yield return null;
 
-        if (!IsSpawned)
+        // Keep the normal server-side timeout as a fallback, but do not lock a player's
+        // pick until they have actually pressed CONFIRM in the lobby agent-select screen.
+        while (IsSpawned && phase.Value == MatchPhase.HeroSelect
+            && PlayerPrefs.GetInt("overdrive.lobbyAgentConfirmed", 0) != 1)
+            yield return null;
+
+        if (!IsSpawned || phase.Value != MatchPhase.HeroSelect)
             yield break;
 
         int heroId = Mathf.Clamp(
@@ -445,6 +451,7 @@ public sealed partial class MatchManager : NetworkBehaviour
             SubmitLobbyAgentSelectionRpc(heroId);
 
         PlayerPrefs.DeleteKey("overdrive.lobbyAgentSelect");
+        PlayerPrefs.DeleteKey("overdrive.lobbyAgentConfirmed");
         PlayerPrefs.Save();
     }
 

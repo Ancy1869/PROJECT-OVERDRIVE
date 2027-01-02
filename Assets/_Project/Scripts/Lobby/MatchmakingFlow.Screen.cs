@@ -274,6 +274,7 @@ public sealed partial class MatchmakingFlow
         {
             PlayerPrefs.SetInt("overdrive.showcase", showcase);
             PlayerPrefs.SetInt("overdrive.lobbyAgentSelect", 1);
+            PlayerPrefs.SetInt("overdrive.lobbyAgentConfirmed", 1);
             PlayerPrefs.Save();
             if (host)
                 BeginMatch();
