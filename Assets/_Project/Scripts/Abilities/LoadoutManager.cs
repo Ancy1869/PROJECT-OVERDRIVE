@@ -171,6 +171,27 @@ public sealed class LoadoutManager : NetworkBehaviour
         ServerSendScores();
     }
 
+    /// <summary>Server only, training room: full credits, charges and ultimate.</summary>
+    public void ServerRefill(ulong clientId)
+    {
+        if (!IsServer)
+            return;
+
+        PlayerLoadout loadout = GetOrCreate(clientId);
+        bool changed = loadout.credits < maxCredits || loadout.ultPoints < ultPointsRequired;
+        loadout.credits = maxCredits;
+        loadout.ultPoints = ultPointsRequired;
+        for (int i = 0; i < HeroKit.AbilityCount; i++)
+        {
+            int max = HeroCatalog.GetAbility(loadout.heroId, i).MaxCharges;
+            changed |= loadout.charges[i] < max;
+            loadout.charges[i] = Mathf.Max(loadout.charges[i], max);
+        }
+
+        if (changed)
+            ServerSync(clientId);
+    }
+
     /// <summary>Server only: extra credits, e.g. from a cash machine.</summary>
     public void ServerGiveCredits(ulong clientId, int amount)
     {
@@ -309,6 +330,16 @@ public sealed class LoadoutManager : NetworkBehaviour
     {
         if (!IsServer)
             return;
+
+        // Training room: the dummies belong to the host, so this is a dummy, not a suicide.
+        if (TrainingRoom.Active && killerClientId == victimClientId)
+        {
+            PlayerAbilities own = PlayerAbilities.FindFor(killerClientId);
+            if (own != null)
+                own.ServerOnKill(victimPosition);
+
+            return;
+        }
 
         PlayerLoadout killer = GetOrCreate(killerClientId);
         killer.credits = Mathf.Min(maxCredits, killer.credits + killCredits);

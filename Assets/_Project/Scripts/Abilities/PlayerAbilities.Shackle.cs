@@ -276,6 +276,8 @@ public static class ThornTraps
                 players.Add(health);
         }
 
+        TrainingDummy.AddTo(players);
+
         foreach (NetworkPlayerHealth player in players)
         {
             foreach (Trap trap in traps)

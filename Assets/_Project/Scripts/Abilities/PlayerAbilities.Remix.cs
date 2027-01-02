@@ -111,7 +111,7 @@ public sealed partial class PlayerAbilities
             Destroy(beaconVisual);
 
         beaconVisual = RemixVisuals.Beacon(position, BeaconSeconds);
-        if (IsOwner)
+        if (IsMine)
             beaconHudUntil = Time.time + BeaconSeconds;
     }
 
@@ -215,7 +215,7 @@ public sealed partial class PlayerAbilities
 
         UpdateRemixVisuals();
 
-        if (IsOwner)
+        if (IsMine)
             OwnerUpdateConsole();
     }
 
@@ -281,7 +281,7 @@ public sealed partial class PlayerAbilities
         if (blade == null)
         {
             Camera view = Camera.main;
-            if (!IsOwner)
+            if (!IsMine)
                 blade = RemixBlade.Create(transform, false);
             else if (view != null && view.transform.IsChildOf(transform))
                 blade = RemixBlade.Create(view.transform, true);
@@ -300,7 +300,7 @@ public sealed partial class PlayerAbilities
             Destroy(beaconVisual);
 
         if (darkActive.Value && darkForm == null)
-            darkForm = DarkForm.Begin(gameObject, IsOwner);
+            darkForm = DarkForm.Begin(gameObject, IsMine);
         else if (!darkActive.Value && darkForm != null)
         {
             darkForm.End();
@@ -345,7 +345,7 @@ public sealed partial class PlayerAbilities
         if (blade != null) Destroy(blade.gameObject);
         if (darkForm != null) darkForm.End();
 
-        if (IsOwner && GameMenus.Current == GameMenu.Console)
+        if (IsMine && GameMenus.Current == GameMenu.Console)
             GameMenus.Close();
     }
 

@@ -171,9 +171,12 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
         Local = null;
     }
 
+    /// <summary>The own player (a training dummy is owned by the host too, but is nobody's).</summary>
+    private bool IsMine => IsOwner && !TrainingDummy.Is(this);
+
     public override void OnNetworkSpawn()
     {
-        if (IsOwner)
+        if (IsMine)
             Local = this;
 
         for (int i = 0; i < lastVoiceVariant.Length; i++)
@@ -239,7 +242,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
 
         RemixUpdate();
 
-        if (!IsOwner || Keyboard.current == null)
+        if (!IsMine || Keyboard.current == null)
             return;
 
         // Only while playing (cursor locked), not while a menu / the editor has the mouse.
@@ -675,6 +678,7 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
                 result.Add(health);
         }
 
+        TrainingDummy.AddTo(result);
         return result;
     }
 
@@ -1476,14 +1480,14 @@ public sealed partial class PlayerAbilities : NetworkBehaviour
     [Rpc(SendTo.ClientsAndHost, Delivery = RpcDelivery.Reliable)]
     private void VoiceLineRpc(int heroId, int eventIndex, int variant)
     {
-        VoiceLineSystem.Play(heroId, (VoiceEvent)eventIndex, variant, transform.position, IsOwner);
+        VoiceLineSystem.Play(heroId, (VoiceEvent)eventIndex, variant, transform.position, IsMine);
     }
 
     // ------------------------------------------------------------ HUD
 
     private void OnGUI()
     {
-        if (!IsOwner || !IsSpawned)
+        if (!IsMine || !IsSpawned)
             return;
 
         DrawSonarMarkers();

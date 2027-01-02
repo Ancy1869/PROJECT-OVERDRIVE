@@ -194,6 +194,14 @@ public sealed partial class MatchmakingFlow
             SettingsMenu.Open();
         Spaced(546f, 45f, "SETTINGS", 13, 3f, hoverSettings ? Color.white : Muted);
 
+        // Alone with target dummies; not while a search is running.
+        Rect training = new Rect(680f, 36f, 150f, 32f);
+        if (Click(training, clickable && !busy, out bool hoverTraining))
+            StartTraining();
+        Fill(training, hoverTraining ? Red : new Color(1f, 1f, 1f, 0.05f));
+        Outline(training, busy ? Line : Red);
+        Text(training, "TRAINING", displayFont, 12, busy ? Muted : Color.white, TextAnchor.MiddleCenter);
+
         Spaced(1250f, 45f, "NAME", 12, 3f, Red);
         Rect field = new Rect(1314f, 35f, 246f, 36f);
         Fill(field, new Color(1f, 1f, 1f, 0.07f));

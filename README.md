@@ -196,3 +196,10 @@ only the networking layer (`MatchmakingFlow`) changes for that, the match rules 
 Polished look on top of the prototype (`main`). Code in `Assets/_Project/Scripts/Visuals/`: sun, sky, fog, post processing, map surfaces and glowing team trims. Gameplay changes go to `main` and are merged into this branch.
 
 Lobby screen in this branch: `Lobby/MatchmakingFlow.Screen.cs` (tabs PLAY / HEROES, mode cards, unranked / ranked switch, showcased agent, lobby slots). Ranked is a separate queue that only starts with a full lobby; there are no rank points yet. Art and fonts (Archivo, JetBrains Mono, both SIL OFL, licence files next to them) are in `Assets/Resources/Lobby/`; the agent pictures are placeholders. Own art: `Resources/Heroes/<Name>/Splash`.
+
+## Training room
+
+Lobby → TRAINING starts a local host alone on the picked map (no sign-in or relay). Four target
+dummies (one walks), damage numbers and damage per second, endless credits, ability charges and
+ultimate. **T** opens the menu (switch agent, dummies walk/stand, back to lobby), **F10** leaves.
+House of Cards does not catch dummies.

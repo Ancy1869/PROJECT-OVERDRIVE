@@ -54,7 +54,7 @@ public sealed class HeroModelBinder : MonoBehaviour
             ApplyTeamTint();
 
         // The first-person arms hang on the camera, which is created a moment after the player.
-        if (!armsResolved && networkObject.IsOwner && boundHeroId >= 0)
+        if (!armsResolved && (networkObject.IsOwner && !TrainingDummy.Is(this)) && boundHeroId >= 0)
             TryAttachArms();
     }
 
@@ -127,7 +127,7 @@ public sealed class HeroModelBinder : MonoBehaviour
 
         // Own body: not drawn into the own camera (the head would block the view), but it still
         // casts a shadow so you see yourself on the ground.
-        if (networkObject.IsOwner)
+        if ((networkObject.IsOwner && !TrainingDummy.Is(this)))
         {
             foreach (Renderer bodyRenderer in modelInstance.GetComponentsInChildren<Renderer>(true))
                 bodyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
@@ -157,7 +157,7 @@ public sealed class HeroModelBinder : MonoBehaviour
 
     private void TryAttachArms()
     {
-        if (!networkObject.IsOwner || boundHeroId < 0)
+        if (!(networkObject.IsOwner && !TrainingDummy.Is(this)) || boundHeroId < 0)
             return;
 
         Camera view = Camera.main;

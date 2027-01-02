@@ -107,7 +107,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private GUIStyle ammoSmallStyle;
     private GUIStyle weaponNameStyle;
 
-    private int CurrentSlot => IsOwner ? localSlot : activeSlot.Value;
+    private int CurrentSlot => IsMine ? localSlot : activeSlot.Value;
 
     private NetworkVariable<int> MagazineVar(int slot)
     {
@@ -120,7 +120,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     }
 
     /// <summary>Magazine of the weapon in hand (own prediction for the owner).</summary>
-    public int Magazine => IsOwner ? predictedMagazine[CurrentSlot] : MagazineVar(CurrentSlot).Value;
+    public int Magazine => IsMine ? predictedMagazine[CurrentSlot] : MagazineVar(CurrentSlot).Value;
     public int Reserve => ReserveVar(CurrentSlot).Value;
 
     /// <summary>0 = primary, 1 = secondary weapon.</summary>
@@ -218,6 +218,9 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
     // ------------------------------------------------------------------ lifecycle
 
+    /// <summary>The own player (a training dummy is owned by the host too, but is nobody's).</summary>
+    private bool IsMine => IsOwner && !TrainingDummy.Is(this);
+
     public override void OnNetworkSpawn()
     {
         localSlot = activeSlot.Value;
@@ -249,13 +252,13 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
     private void HandleMagazineChanged(int slot, int newValue)
     {
         // Do not let an older server value overwrite shots that are still on their way.
-        if (IsOwner && (Time.time - lastLocalShotTime > 0.4f || newValue > predictedMagazine[slot]))
+        if (IsMine && (Time.time - lastLocalShotTime > 0.4f || newValue > predictedMagazine[slot]))
             predictedMagazine[slot] = newValue;
     }
 
     private void OnReloadingChanged(bool previousValue, bool newValue)
     {
-        if (!IsOwner)
+        if (!IsMine)
         {
             // Other players: just the reload animation.
             if (newValue)
@@ -297,7 +300,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
             ServerTrackMovement();
         }
 
-        if (IsOwner)
+        if (IsMine)
         {
             // The server is the boss: if it never accepted a weapon switch, follow it again.
             if (Time.time - lastLocalSwitchTime > 0.6f && localSlot != activeSlot.Value)
@@ -976,7 +979,7 @@ public sealed class NetworkHitscanWeapon : NetworkBehaviour
 
     private void OnGUI()
     {
-        if (!IsOwner || !IsSpawned || Cursor.lockState != CursorLockMode.Locked)
+        if (!IsMine || !IsSpawned || Cursor.lockState != CursorLockMode.Locked)
             return;
 
         DrawCrosshair();

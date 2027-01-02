@@ -82,6 +82,9 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         currentHealth.Value += amount;
     }
 
+    /// <summary>The own player (a training dummy is owned by the host too, but is nobody's).</summary>
+    private bool IsMine => IsOwner && !TrainingDummy.Is(this);
+
     public override void OnNetworkSpawn()
     {
         deathSequenceStarted = false;
@@ -95,7 +98,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
         ApplyTeamColor(team.Value);
 
-        if (IsOwner)
+        if (IsMine)
         {
             CombatFeedback.SetLocalHealth(currentHealth.Value, MaxHealth);
             MatchManager.SetLocalPlayerAlive(true);
@@ -109,7 +112,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         team.OnValueChanged -= OnTeamChanged;
         heroMaxHealth.OnValueChanged -= OnHeroMaxHealthChanged;
 
-        if (IsOwner)
+        if (IsMine)
         {
             CombatFeedback.ClearLocalHealth();
             MatchManager.SetLocalPlayerAlive(false);
@@ -118,7 +121,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
     private void OnHeroMaxHealthChanged(int previousValue, int newValue)
     {
-        if (IsOwner)
+        if (IsMine)
             CombatFeedback.SetLocalHealth(currentHealth.Value, MaxHealth);
     }
 
@@ -126,7 +129,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     {
         ApplyTeamColor(newValue);
 
-        if (IsOwner)
+        if (IsMine)
             MatchManager.SetLocalTeam(newValue);
     }
 
@@ -183,6 +186,9 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         if (attackerId != ulong.MaxValue && attackerId != OwnerClientId && LoadoutManager.Instance != null)
             LoadoutManager.Instance.ServerAddDamage(attackerId, Mathf.Min(amount, currentHealth.Value));
 
+        if (TrainingDummy.Is(this))
+            TrainingRoom.Record(transform.position, amount);
+
         currentHealth.Value = Mathf.Max(0, currentHealth.Value - amount);
 
         if (currentHealth.Value <= 0)
@@ -205,6 +211,13 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
 
         // Sent before the despawn below, so every machine still has the object to copy the look from.
         DiedRpc(transform.position, transform.eulerAngles.y);
+
+        // A training dummy just disappears; the training room puts up a new one.
+        if (TrainingDummy.Is(this))
+        {
+            NetworkObject.Despawn(true);
+            return;
+        }
 
         // Match mode: the MatchManager decides if and when this player respawns
         // (growing respawn time, round win check).
@@ -240,7 +253,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     {
         PlayerCorpse.Spawn(gameObject, position, yaw);
 
-        if (IsOwner)
+        if (IsMine)
             DeathCamera.Show(position, yaw);
     }
 
@@ -291,7 +304,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
     private void OnHealthChanged(int previousValue, int newValue)
     {
         // Feedback is local to the owning player; the value itself is server-confirmed.
-        if (!IsOwner)
+        if (!IsMine)
             return;
 
         CombatFeedback.SetLocalHealth(newValue, MaxHealth);
@@ -306,7 +319,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
         if (!IsSpawned || currentHealth.Value < 0)
             return;
 
-        if (IsOwner)
+        if (IsMine)
             DrawOwnHealthBar();
         else
             DrawOverheadHealthBar();
