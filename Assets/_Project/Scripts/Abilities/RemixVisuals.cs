@@ -143,32 +143,32 @@ public sealed class RemixPulse : MonoBehaviour
 }
 
 /// <summary>
-/// REMIX's sword, the "Wave Blade": a blade of equalizer bars that pulse to a beat, on a spinning
-/// record as crossguard. The bars build up when it is drawn, three different swings form a combo
-/// and V shows it off (own view only). Looks only: hits are decided by the weapon.
+/// REMIX's sword, the "Gold Cut": a curved single-edged blade with a dark steel body and a golden
+/// edge, a small record as guard. Own animations: it flips into the hand, slash, backhand and
+/// thrust form a combo, and V twirls it (own view only). Looks only: hits are decided by the weapon.
 /// </summary>
 public sealed class RemixBlade : MonoBehaviour
 {
     private const float SwingSeconds = 0.3f;
     private const float ComboWindow = 1.1f;
-    private const float EquipSeconds = 0.5f;
-    private const float InspectSeconds = 2.4f;
-    private const float BeatsPerSecond = 2f;
-    private const int Bars = 10;
-    private const float BarHeight = 0.068f;
-    private const float BladeBase = 0.06f;
+    private const float EquipSeconds = 0.55f;
+    private const float InspectSeconds = 2.8f;
+    private const float Thickness = 0.009f;
 
-    private static readonly Color Yellow = new Color(1f, 0.82f, 0.08f);
-    private static readonly Color Pale = new Color(1f, 0.97f, 0.7f);
-    private static Material yellowMaterial;
-    private static Material paleMaterial;
+    // Outline of the blade from the guard to the tip: height, back, edge.
+    private static readonly Vector3[] Outline =
+    {
+        new Vector3(0.04f, -0.026f, 0.036f), new Vector3(0.16f, -0.028f, 0.042f), new Vector3(0.34f, -0.030f, 0.048f),
+        new Vector3(0.52f, -0.030f, 0.056f), new Vector3(0.66f, -0.027f, 0.068f), new Vector3(0.77f, -0.018f, 0.076f),
+        new Vector3(0.86f, -0.002f, 0.077f), new Vector3(0.93f, 0.022f, 0.071f), new Vector3(0.99f, 0.052f, 0.054f)
+    };
 
-    private readonly Transform[] bars = new Transform[Bars];
-    private Transform spine;
-    private Transform tip;
+    private static Material steelMaterial;
+    private static Material ridgeMaterial;
+    private static Material goldMaterial;
+
     private Transform record;
     private TrailRenderer trail;
-
     private bool ownView;
     private Vector3 restPosition;
     private Vector3 restAngles;
@@ -179,7 +179,7 @@ public sealed class RemixBlade : MonoBehaviour
 
     public static RemixBlade Create(Transform parent, bool firstPerson)
     {
-        GameObject root = new GameObject("Wave Blade");
+        GameObject root = new GameObject("Gold Cut");
         root.transform.SetParent(parent, false);
         // Marks it as a real model: not hidden with the placeholder capsule, not team coloured.
         root.AddComponent<HeroModelRoot>();
@@ -187,13 +187,13 @@ public sealed class RemixBlade : MonoBehaviour
         RemixBlade blade = root.AddComponent<RemixBlade>();
         blade.ownView = firstPerson;
         blade.Build();
-        blade.restPosition = firstPerson ? new Vector3(0.36f, -0.34f, 0.6f) : new Vector3(0.52f, 0f, 0.25f);
-        blade.restAngles = firstPerson ? new Vector3(28f, -10f, -22f) : new Vector3(55f, 0f, -10f);
+        blade.restPosition = firstPerson ? new Vector3(0.34f, -0.32f, 0.6f) : new Vector3(0.52f, 0f, 0.25f);
+        blade.restAngles = firstPerson ? new Vector3(30f, -18f, -24f) : new Vector3(55f, 0f, -10f);
         blade.Pose(blade.restPosition, blade.restAngles);
         return blade;
     }
 
-    private static Material Glow(ref Material cache, Color color)
+    private static Material Flat(ref Material cache, float r, float g, float b)
     {
         if (cache != null)
             return cache;
@@ -204,55 +204,125 @@ public sealed class RemixBlade : MonoBehaviour
         if (shader == null)
             shader = Shader.Find("Universal Render Pipeline/Lit");
 
-        return cache = new Material(shader) { color = color };
+        return cache = new Material(shader) { color = new Color(r, g, b) };
     }
 
-    private Transform Piece(Transform parent, PrimitiveType type, Vector3 position, Vector3 scale, Material material)
+    private void Piece(Transform parent, PrimitiveType type, Vector3 position, Vector3 scale, Material material, float tilt = 0f)
     {
         Transform piece = RemixVisuals.Part(parent, type, position, scale, false);
+        piece.localRotation = Quaternion.Euler(tilt, 0f, 0f);
         if (material != null)
             piece.GetComponent<Renderer>().sharedMaterial = material;
-
-        return piece;
     }
+
+    /// <summary>A band of triangles between two lines of points, visible from both sides.</summary>
+    private void Strip(string name, Vector3[] left, Vector3[] right, Material material)
+    {
+        int count = left.Length;
+        Vector3[] vertices = new Vector3[count * 2];
+        for (int i = 0; i < count; i++)
+        {
+            vertices[i * 2] = left[i];
+            vertices[i * 2 + 1] = right[i];
+        }
+
+        int[] triangles = new int[(count - 1) * 12];
+        for (int i = 0; i < count - 1; i++)
+        {
+            int v = i * 2;
+            int[] quad = { v, v + 2, v + 1, v + 1, v + 2, v + 3, v, v + 1, v + 2, v + 1, v + 3, v + 2 };
+            quad.CopyTo(triangles, i * 12);
+        }
+
+        Mesh mesh = new Mesh { vertices = vertices, triangles = triangles };
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+
+        GameObject strip = new GameObject(name);
+        strip.transform.SetParent(transform, false);
+        strip.AddComponent<MeshFilter>().sharedMesh = mesh;
+        strip.AddComponent<MeshRenderer>().sharedMaterial = material;
+    }
+
+    /// <summary>The blade curves back towards its spine.</summary>
+    private static Vector3 Point(float x, float y, float z) => new Vector3(x - 0.07f * y * y, y, z);
 
     private void Build()
     {
-        Material yellow = Glow(ref yellowMaterial, Yellow);
-        Material pale = Glow(ref paleMaterial, Pale);
+        Material steel = Flat(ref steelMaterial, 0.12f, 0.13f, 0.17f);
+        Material ridge = Flat(ref ridgeMaterial, 0.42f, 0.44f, 0.5f);
+        Material gold = Flat(ref goldMaterial, 1f, 0.78f, 0.1f);
 
-        // Grip with two rings and a pommel.
-        Piece(transform, PrimitiveType.Cylinder, new Vector3(0f, -0.1f, 0f), new Vector3(0.045f, 0.09f, 0.045f), null);
-        Piece(transform, PrimitiveType.Cylinder, new Vector3(0f, -0.06f, 0f), new Vector3(0.052f, 0.008f, 0.052f), yellow);
-        Piece(transform, PrimitiveType.Cylinder, new Vector3(0f, -0.14f, 0f), new Vector3(0.052f, 0.008f, 0.052f), yellow);
-        Piece(transform, PrimitiveType.Sphere, new Vector3(0f, -0.2f, 0f), new Vector3(0.065f, 0.045f, 0.065f), null);
+        int rows = Outline.Length;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Vector3[] back = new Vector3[rows];
+            Vector3[] ridgeLine = new Vector3[rows];
+            Vector3[] bevel = new Vector3[rows];
+            Vector3[] edge = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float y = Outline[i].x;
+                float spine = Outline[i].y;
+                float sharp = Outline[i].z;
+                float z = side * Thickness;
+                back[i] = Point(spine, y, z);
+                ridgeLine[i] = Point(Mathf.Min(spine + 0.014f, sharp), y, z);
+                bevel[i] = Point(Mathf.Max(sharp - 0.024f, Mathf.Min(spine + 0.014f, sharp)), y, z);
+                edge[i] = Point(sharp, y, 0f);
+            }
 
-        // The crossguard is a small record facing the player; the mark shows that it turns.
+            Strip("Spine", back, ridgeLine, ridge);
+            Strip("Body", ridgeLine, bevel, steel);
+            Strip("Edge", bevel, edge, gold);
+
+            // A thin golden groove along the lower half.
+            Vector3[] grooveA = new Vector3[5];
+            Vector3[] grooveB = new Vector3[5];
+            for (int i = 0; i < 5; i++)
+            {
+                float y = 0.1f + i * 0.12f;
+                grooveA[i] = Point(-0.006f, y, side * (Thickness + 0.001f));
+                grooveB[i] = Point(i == 4 ? -0.005f : 0.001f, y, side * (Thickness + 0.001f));
+            }
+
+            Strip("Groove", grooveA, grooveB, gold);
+        }
+
+        // Back of the blade.
+        Vector3[] spineA = new Vector3[rows];
+        Vector3[] spineB = new Vector3[rows];
+        for (int i = 0; i < rows; i++)
+        {
+            spineA[i] = Point(Outline[i].y, Outline[i].x, -Thickness);
+            spineB[i] = Point(Outline[i].y, Outline[i].x, Thickness);
+        }
+
+        Strip("Back", spineA, spineB, ridge);
+
+        // Grip with golden wraps and a pommel.
+        Piece(transform, PrimitiveType.Cylinder, new Vector3(0f, -0.11f, 0f), new Vector3(0.042f, 0.1f, 0.042f), steel);
+        for (int i = 0; i < 4; i++)
+            Piece(transform, PrimitiveType.Cylinder, new Vector3(0f, -0.055f - i * 0.04f, 0f), new Vector3(0.048f, 0.006f, 0.048f), gold);
+        Piece(transform, PrimitiveType.Sphere, new Vector3(0f, -0.225f, 0f), new Vector3(0.062f, 0.045f, 0.062f), ridge);
+        Piece(transform, PrimitiveType.Cube, new Vector3(0.008f, 0.025f, 0f), new Vector3(0.13f, 0.022f, 0.045f), ridge);
+
+        // The record on the guard turns; the mark shows it.
         record = new GameObject("Record").transform;
         record.SetParent(transform, false);
-        record.localPosition = new Vector3(0f, 0.01f, 0f);
-        Transform disc = Piece(record, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.17f, 0.012f, 0.17f), null);
-        disc.localRotation = Quaternion.Euler(90f, 0f, 0f);
-        Transform label = Piece(record, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.065f, 0.015f, 0.065f), yellow);
-        label.localRotation = Quaternion.Euler(90f, 0f, 0f);
-        Piece(record, PrimitiveType.Cube, new Vector3(0.058f, 0f, 0f), new Vector3(0.03f, 0.008f, 0.032f), pale);
+        record.localPosition = new Vector3(0f, 0.025f, 0f);
+        Piece(record, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.1f, 0.027f, 0.1f), steel, 90f);
+        Piece(record, PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.042f, 0.029f, 0.042f), gold, 90f);
+        Piece(record, PrimitiveType.Cube, new Vector3(0.033f, 0f, 0f), new Vector3(0.018f, 0.006f, 0.058f), gold);
 
-        spine = Piece(transform, PrimitiveType.Cube, Vector3.zero, Vector3.one, pale);
-        for (int i = 0; i < Bars; i++)
-            bars[i] = Piece(transform, PrimitiveType.Cube, Vector3.zero, Vector3.one, yellow);
-
-        tip = Piece(transform, PrimitiveType.Cube, Vector3.zero, Vector3.one, yellow);
-        tip.localRotation = Quaternion.Euler(0f, 0f, 45f);
-
-        // A short streak behind the tip while swinging.
         GameObject streak = new GameObject("Streak");
         streak.transform.SetParent(transform, false);
-        streak.transform.localPosition = new Vector3(0f, BladeBase + Bars * BarHeight, 0f);
+        streak.transform.localPosition = Point(0.05f, 0.95f, 0f);
         trail = streak.AddComponent<TrailRenderer>();
-        trail.time = 0.13f;
-        trail.startWidth = 0.09f;
+        trail.time = 0.14f;
+        trail.startWidth = 0.1f;
         trail.endWidth = 0f;
-        trail.sharedMaterial = yellow;
+        trail.sharedMaterial = gold;
         trail.emitting = false;
     }
 
@@ -277,38 +347,11 @@ public sealed class RemixBlade : MonoBehaviour
         if (ownView && Keyboard.current != null && Keyboard.current.vKey.wasPressedThisFrame && !GameMenus.AnyOpen)
             inspectStart = Time.time;
 
-        Animate();
-        Move();
-    }
-
-    /// <summary>The bars: built up one after the other when drawn, then dancing to the beat.</summary>
-    private void Animate()
-    {
-        float drawn = (Time.time - equipStart) / EquipSeconds;
-        float beat = Mathf.Pow(Mathf.Abs(Mathf.Sin(Time.time * Mathf.PI * BeatsPerSecond)), 3f);
         bool swinging = Time.time - swingStart < SwingSeconds;
-
-        float length = 0f;
-        for (int i = 0; i < Bars; i++)
-        {
-            float grown = Mathf.Clamp01(drawn * (Bars + 2) - i);
-            float wave = Mathf.Sin(Time.time * 7f - i * 0.9f) * 0.5f + 0.5f;
-            float width = Mathf.Lerp(0.05f, 0.105f, wave * (0.35f + 0.65f * beat)) * (swinging ? 1.25f : 1f);
-            bars[i].localScale = new Vector3(width, BarHeight * 0.72f, 0.018f) * grown;
-            bars[i].localPosition = new Vector3(0f, BladeBase + (i + 0.5f) * BarHeight * grown, 0f);
-            length += BarHeight * grown;
-        }
-
-        spine.localScale = new Vector3(0.018f, length, 0.026f);
-        spine.localPosition = new Vector3(0f, BladeBase + length * 0.5f, 0f);
-
-        float point = Mathf.Clamp01(drawn * (Bars + 2) - Bars);
-        tip.localScale = new Vector3(0.048f, 0.048f, 0.018f) * point;
-        tip.localPosition = new Vector3(0f, BladeBase + length + 0.022f, 0f);
-
-        float spin = Time.time - inspectStart < InspectSeconds ? 900f : swinging ? 1400f : 90f;
-        record.Rotate(0f, 0f, spin * Time.deltaTime);
+        bool inspecting = Time.time - inspectStart < InspectSeconds;
+        record.Rotate(0f, 0f, (inspecting ? 720f : swinging ? 1400f : 80f) * Time.deltaTime);
         trail.emitting = swinging;
+        Move();
     }
 
     private void Move()
@@ -316,60 +359,60 @@ public sealed class RemixBlade : MonoBehaviour
         float t = (Time.time - swingStart) / SwingSeconds;
         if (t < 1f)
         {
-            // Wind up shortly, then cut through fast and come back.
-            float cut = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.15f) / 0.55f));
-            float weight = Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI);
+            float cut = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.12f) / 0.5f));
+            float weight = Mathf.Clamp01(Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI) * 1.7f);
             Vector3 from;
             Vector3 to;
             Vector3 fromAngles;
             Vector3 toAngles;
-            if (combo == 0) // right to left
+            if (combo == 0) // diagonal slash from the upper right
             {
-                from = new Vector3(0.18f, 0.08f, 0f);
-                to = new Vector3(-0.6f, 0f, 0.14f);
-                fromAngles = new Vector3(45f, 0f, -75f);
-                toAngles = new Vector3(85f, 0f, 85f);
+                from = new Vector3(0.12f, 0.28f, 0f);
+                to = new Vector3(-0.58f, -0.08f, 0.14f);
+                fromAngles = new Vector3(5f, 0f, -45f);
+                toAngles = new Vector3(100f, -30f, 70f);
             }
-            else if (combo == 1) // back, left to right and rising
+            else if (combo == 1) // flat backhand
             {
-                from = new Vector3(-0.6f, -0.05f, 0.1f);
-                to = new Vector3(0.15f, 0.2f, 0.1f);
-                fromAngles = new Vector3(95f, 0f, 90f);
-                toAngles = new Vector3(40f, 0f, -70f);
+                from = new Vector3(-0.62f, 0.08f, 0.08f);
+                to = new Vector3(0.18f, 0.12f, 0.12f);
+                fromAngles = new Vector3(85f, -40f, 95f);
+                toAngles = new Vector3(85f, 40f, -95f);
             }
-            else // overhead chop
+            else // thrust
             {
-                from = new Vector3(-0.28f, 0.35f, -0.05f);
-                to = new Vector3(-0.3f, -0.18f, 0.22f);
-                fromAngles = new Vector3(-35f, 0f, 5f);
-                toAngles = new Vector3(120f, 0f, 5f);
+                from = new Vector3(-0.1f, 0.08f, -0.22f);
+                to = new Vector3(-0.28f, 0.14f, 0.42f);
+                fromAngles = new Vector3(88f, -6f, -90f);
+                toAngles = new Vector3(88f, -6f, -90f);
             }
 
-            float blend = Mathf.Clamp01(weight * 1.6f);
             Pose(
-                Vector3.Lerp(restPosition, restPosition + Vector3.Lerp(from, to, cut), blend),
-                Vector3.Lerp(restAngles, Vector3.Lerp(fromAngles, toAngles, cut), blend));
+                Vector3.Lerp(restPosition, restPosition + Vector3.Lerp(from, to, cut), weight),
+                Vector3.Lerp(restAngles, Vector3.Lerp(fromAngles, toAngles, cut), weight));
             return;
         }
 
         float look = (Time.time - inspectStart) / InspectSeconds;
         if (look < 1f)
         {
-            // Lift it in front of the eyes, turn it once around its own axis, put it back.
-            float held = Mathf.Clamp01(Mathf.Sin(look * Mathf.PI) * 1.8f);
-            Vector3 angles = new Vector3(5f, Mathf.SmoothStep(0f, 360f, look), -62f);
+            // Twirl it twice, then hold it flat and show both sides.
+            float held = Mathf.Clamp01(Mathf.Sin(look * Mathf.PI) * 2f);
+            float twirl = Mathf.SmoothStep(0f, 720f, Mathf.Clamp01(look / 0.4f));
+            float turn = look > 0.4f ? Mathf.Sin((look - 0.4f) / 0.6f * Mathf.PI * 2f) * 70f : 0f;
             Pose(
-                Vector3.Lerp(restPosition, new Vector3(0.18f, -0.14f, 0.62f), held),
-                Vector3.Lerp(restAngles, angles, held));
+                Vector3.Lerp(restPosition, new Vector3(0.2f, -0.1f, 0.66f), held),
+                Vector3.Lerp(restAngles, new Vector3(0f, turn, -68f), held) + new Vector3(0f, 0f, twirl));
             return;
         }
 
-        // Drawing: comes up from below. Afterwards a calm sway.
-        float rise = 1f - Mathf.Clamp01((Time.time - equipStart) / EquipSeconds);
-        float sway = Mathf.Sin(Time.time * Mathf.PI * BeatsPerSecond * 0.5f);
+        // Drawing: flips up into the hand. Afterwards it breathes.
+        float rest = Mathf.Clamp01((Time.time - equipStart) / EquipSeconds);
+        float missing = (1f - rest) * (1f - rest);
+        float sway = Mathf.Sin(Time.time * 1.8f);
         Pose(
-            restPosition + new Vector3(0f, -0.35f * rise * rise + 0.006f * sway, 0f),
-            restAngles + new Vector3(50f * rise * rise, 0f, sway * 1.2f));
+            restPosition + new Vector3(0f, -0.4f * missing + 0.006f * sway, 0f),
+            restAngles + new Vector3(0f, 0f, -360f * missing + sway * 1.2f));
     }
 
     private void Pose(Vector3 position, Vector3 angles)

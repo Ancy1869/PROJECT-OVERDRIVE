@@ -261,7 +261,7 @@ public static class HeroCatalog
             "Sword-swinging DJ. Bends the tempo of the fight and drops into the dark.",
             new Color(0.1f, 0.9f, 0.8f),
             100, 1.08f,
-            new WeaponStats("WAVE BLADE", 60, 1.7f, 3.2f, true, WeaponSound.Sword, 1, 0, 0.1f),
+            new WeaponStats("GOLD CUT", 60, 1.7f, 3.2f, true, WeaponSound.Sword, 1, 0, 0.1f),
             new AbilityDefinition[] { new BoomboxAbility(), new RefrainAbility(), new MixConsoleAbility() },
             new DarkDropUltimate(),
             new WeaponStats("BEAT PISTOL", 17, 3.6f, 45f, false, WeaponSound.Beat, 12, 36, 1.5f,
