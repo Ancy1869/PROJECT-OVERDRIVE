@@ -118,7 +118,7 @@ public static class HouseOfCardsArena
 
         Renderer blockRenderer = block.GetComponent<Renderer>();
         if (blockRenderer != null)
-            blockRenderer.material.color = color;
+            blockRenderer.sharedMaterial = RuntimeMaterials.Unlit(color);
     }
 }
 
