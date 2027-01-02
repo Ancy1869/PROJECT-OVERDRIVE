@@ -172,6 +172,8 @@ public sealed partial class MatchManager
                 players.Add(health);
         }
 
+        TrainingDummy.AddTo(players);
+
         for (int i = 0; i < sockets.Count; i++)
         {
             SocketState state = sockets[i];

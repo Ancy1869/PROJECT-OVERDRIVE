@@ -191,6 +191,9 @@ public sealed partial class MatchManager : NetworkBehaviour
         if (!IsServer)
             return;
 
+        if (TrainingRoom.Active && GetComponent<TrainingRoom>() == null)
+            gameObject.AddComponent<TrainingRoom>();
+
         NetworkManager.OnClientConnectedCallback += HandleClientConnected;
         NetworkManager.OnClientDisconnectCallback += HandleClientDisconnected;
 
@@ -1096,6 +1099,13 @@ public sealed partial class MatchManager : NetworkBehaviour
         pendingSpawns.Clear();
     }
 
+    /// <summary>Server only, training room: a fresh player object, e.g. after switching the agent.</summary>
+    public void ServerRespawnNow(ulong clientId)
+    {
+        if (IsServer)
+            QueueSpawn(clientId, 0.05f);
+    }
+
     private bool CanSpawnNow(ulong clientId)
     {
         if (!IsSpawned || !teamByClient.ContainsKey(clientId))
@@ -1327,7 +1337,7 @@ public sealed partial class MatchManager : NetworkBehaviour
         switch (phase.Value)
         {
             case MatchPhase.Waiting:
-                status = "WAITING FOR PLAYERS (1 PER TEAM)";
+                status = TrainingRoom.Active ? "TRAINING ROOM" : "WAITING FOR PLAYERS (1 PER TEAM)";
                 break;
             case MatchPhase.HeroSelect:
                 status = "AGENT SELECT  -  " + Mathf.CeilToInt(remaining);

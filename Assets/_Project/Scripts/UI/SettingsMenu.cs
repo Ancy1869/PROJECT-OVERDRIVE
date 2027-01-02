@@ -36,7 +36,8 @@ public enum GameMenu
     None,
     Buy,
     Build,
-    Console
+    Console,
+    Training
 }
 
 /// <summary>

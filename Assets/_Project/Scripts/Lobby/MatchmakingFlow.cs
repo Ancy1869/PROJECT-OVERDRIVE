@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Multiplayer;
@@ -61,6 +62,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
     }
 
     private const float QuickJoinTimeoutSeconds = 5f;
+    private const ushort TrainingPort = 7790;
 
     private static MatchmakingFlow instance;
 
@@ -192,6 +194,47 @@ public sealed class MatchmakingFlow : MonoBehaviour
             state = MatchmakingState.Error;
             message = "Could not find a match: " + exception.Message
                 + "\nCheck that the project is linked to a Unity project (Project Settings > Services) and that Lobby and Relay are enabled.";
+            ShutdownNetwork();
+        }
+    }
+
+    /// <summary>The training room: a local host on the picked map, no sign-in, relay or session.</summary>
+    private async void StartTraining()
+    {
+        if (state != MatchmakingState.Idle && state != MatchmakingState.Error)
+            return;
+
+        try
+        {
+            state = MatchmakingState.StartingMatch;
+            message = "Opening the training room...";
+
+            PrepareNetworkManager();
+            await WaitForNetworkStopped();
+
+            NetworkManager manager = NetworkManager.Singleton;
+            if (!(manager.NetworkConfig.NetworkTransport is UnityTransport transport))
+                throw new InvalidOperationException("The NetworkManager has no Unity Transport.");
+
+            transport.SetConnectionData("127.0.0.1", TrainingPort);
+            TrainingRoom.Active = true;
+
+            if (!manager.StartHost())
+                throw new InvalidOperationException("The local host did not start.");
+
+            SceneEventProgressStatus status = manager.SceneManager.LoadScene(GameSceneName, LoadSceneMode.Single);
+            if (status != SceneEventProgressStatus.Started)
+                throw new InvalidOperationException("Could not load the game scene (" + status + ").");
+
+            state = MatchmakingState.InMatch;
+            message = string.Empty;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            TrainingRoom.Active = false;
+            state = MatchmakingState.Error;
+            message = "Training could not start: " + exception.Message;
             ShutdownNetwork();
         }
     }
@@ -592,6 +635,7 @@ public sealed class MatchmakingFlow : MonoBehaviour
         }
 
         cancelRequested = false;
+        TrainingRoom.Active = false;
 
         if (!InLobbyScene)
             SceneManager.LoadScene(LobbySceneName);
@@ -705,6 +749,9 @@ public sealed class MatchmakingFlow : MonoBehaviour
         }
 
         GUI.enabled = true;
+
+        if (!busy && GUI.Button(new Rect(centerX + 142f, top + 110f, 147f, 56f), "TRAINING"))
+            StartTraining();
 
         string status = message;
         if (state == MatchmakingState.WaitingForPlayers && session != null)

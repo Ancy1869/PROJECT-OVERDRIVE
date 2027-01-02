@@ -116,11 +116,14 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         }
     }
 
+    /// <summary>The own player (a training dummy is owned by the host too, but is nobody's).</summary>
+    private bool IsMine => IsOwner && !TrainingDummy.Is(this);
+
     public override void OnNetworkSpawn()
     {
         localYaw = transform.eulerAngles.y;
 
-        if (IsOwner)
+        if (IsMine)
         {
             safePosition = transform.position;
             spawnPlaced = false;
@@ -138,7 +141,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
-        if (IsOwner)
+        if (IsMine)
         {
             SetPlayerRenderersVisible(true);
             RestoreOtherCameras();
@@ -148,7 +151,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
 
     private void Update()
     {
-        if (!IsSpawned || !IsOwner)
+        if (!IsSpawned || !IsMine)
             return;
 
         ReadLocalInput();
@@ -376,7 +379,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
         lastGroundedTime = -100f;
 
         // Owner-authoritative NetworkTransform: tell everybody this is a teleport (no interpolation).
-        if (networkTransform != null && IsOwner)
+        if (networkTransform != null && IsMine)
             networkTransform.Teleport(position, transform.rotation, transform.localScale);
 
         UpdateLocalCamera();
@@ -637,7 +640,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     /// </summary>
     private void OnApplicationFocus(bool hasFocus)
     {
-        if (hasFocus && IsSpawned && IsOwner && cursorLocked)
+        if (hasFocus && IsSpawned && IsMine && cursorLocked)
         {
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
@@ -651,7 +654,7 @@ public sealed class NetworkFirstPersonController : NetworkBehaviour
     /// </summary>
     private void OnGUI()
     {
-        if (!IsSpawned || !IsOwner || GameMenus.AnyOpen)
+        if (!IsSpawned || !IsMine || GameMenus.AnyOpen)
             return;
 
         string hint = null;

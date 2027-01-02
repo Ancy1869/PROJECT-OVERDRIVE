@@ -191,3 +191,10 @@ only the networking layer (`MatchmakingFlow`) changes for that, the match rules 
 - E REFRAIN: drop a beacon, press E again within 8 s to snap back.
 - C MIX CONSOLE: stand next to it and press F, buy upgrades with credits; they last the whole match.
 - X DARK DROP: 10 s pitch black and much faster.
+
+## Training room
+
+Lobby → TRAINING starts a local host alone on the picked map (no sign-in or relay). Four target
+dummies (one walks), damage numbers and damage per second, endless credits, ability charges and
+ultimate. **T** opens the menu (switch agent, dummies walk/stand, back to lobby), **F10** leaves.
+House of Cards does not catch dummies.
