@@ -378,6 +378,7 @@ public sealed class NetworkPlayerHealth : NetworkBehaviour
             fontSize = 16
         };
         value.normal.textColor = Color.white;
+        value.richText = true;
         GUI.Label(new Rect(x + 126f, y + 2f, width - 138f, 22f),
             currentHealth.Value + " <color=#77747b>/ " + MaxHealth + "</color>", value);
         GUI.color = previousColor;
