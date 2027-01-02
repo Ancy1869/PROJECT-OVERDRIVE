@@ -131,10 +131,6 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
 
         cancelRequested = false;
 
-        // A pick from an earlier search must not count for this one.
-        PlayerPrefs.DeleteKey("overdrive.lobbyAgentSelect");
-        PlayerPrefs.DeleteKey("overdrive.lobbyAgentConfirmed");
-
         try
         {
             state = MatchmakingState.Connecting;
@@ -299,12 +295,6 @@ public sealed partial class MatchmakingFlow : MonoBehaviour
             state = MatchmakingState.AgentSelect;
             agentSelectionConfirmed = false;
             message = "Match found. Select your agent.";
-        }
-        else if (state == MatchmakingState.AgentSelect && session != null && session.PlayerCount < PlayersPerMatch)
-        {
-            // Somebody left during agent select: back to waiting.
-            state = MatchmakingState.WaitingForPlayers;
-            agentSelectionConfirmed = false;
         }
     }
 
